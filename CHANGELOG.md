@@ -1,0 +1,17 @@
+# Changelog
+
+What changes for users in each version of PullSo. Claude Code gives you a new version only when this number changes: see [Update](README.md#update).
+
+## Unreleased
+
+## 0.1.0 (2026-11-26)
+
+The first public version.
+
+- `/pullso:tour` turns a GitHub pull request into a guided tour on a local web page: chapters of 200 to 400 lines, with the risky changes first.
+- Claude writes the explanations in your Claude Code session. PullSo checks every citation, quote and piece of code against the diff.
+- In TypeScript, JavaScript, Svelte, Vue, Python, PHP, CSS, JSON and shell scripts, PullSo parses the changed files. Files that define and use each other share a chapter, and the overview shows how the chapters connect.
+- Tests sit below the code they test, with what each test checks and warnings for focused, skipped or weak tests.
+- Generated files, lockfiles, moved code and comment-only changes are folded. Markdown shows rendered, images before and after, and each lockfile lists the packages it changes.
+- Mark files as seen, write notes on any change, and keep your marks after new commits.
+- Tours in any language, with a **Tour language** option.

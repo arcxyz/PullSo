@@ -1,0 +1,49 @@
+// Starts PullSo's web server on a throwaway store with a demo tour, to look at the pages
+// without GitHub or Claude: `npm run demo`, then open the printed link. A few seconds
+// later "Claude" writes the first chapter, so the page updates itself.
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { TourStore } from '../plugin/src/core/store.ts';
+import { startServer, tourUrl } from '../plugin/src/server/index.ts';
+import { demoHeadFile, demoTour, narrateFirstChapter } from '../test/fixtures/demo-tour.ts';
+import { docsFileBytes, docsHeadFile, docsTour } from '../test/fixtures/docs-tour.ts';
+import { mapTour } from '../test/fixtures/map-tour.ts';
+import { partsTour } from '../test/fixtures/parts-tour.ts';
+import { narrateApiChapter, symbolsHeadFile, symbolsTour } from '../test/fixtures/symbols-tour.ts';
+
+const store = new TourStore(join(mkdtempSync(join(tmpdir(), 'pullso-demo-')), 'pullso.db'));
+const prepared = demoTour();
+store.save(prepared);
+// A second PR shows rendered Markdown, images and package changes.
+const docs = docsTour();
+store.save(docs);
+// A third shows the chapter map, test coverage and an exported signature that changed.
+const linked = mapTour();
+store.save(linked);
+// A PR too big to draw chapter by chapter shows its parts.
+const huge = partsTour();
+store.save(huge);
+// Another is read with the syntax analysis: what each hunk changes by name, and who uses it.
+// Its API chapter has a sequence that says how the PR changes each step.
+const parsed = await symbolsTour();
+store.save(parsed);
+narrateApiChapter(store, parsed.tour);
+const server = await startServer({
+  store,
+  version: 'demo',
+  port: Number(process.env.PULLSO_PORT ?? 4410),
+  headFile: async (tour, path) => (await docsHeadFile(tour, path)) ?? (await symbolsHeadFile(tour, path)) ?? demoHeadFile(tour, path),
+  fileBytes: docsFileBytes,
+});
+console.log(`PullSo demo: ${tourUrl(server.url, prepared.tour)}`);
+console.log(`Documents, images and packages: ${tourUrl(server.url, docs.tour)}`);
+console.log(`Chapter map and test coverage: ${tourUrl(server.url, linked.tour)}`);
+console.log(`Read with the syntax analysis: ${tourUrl(server.url, parsed.tour)}`);
+console.log(`The parts of a huge PR: ${tourUrl(server.url, huge.tour)}`);
+
+const delay = Number(process.env.DEMO_NARRATE_AFTER_MS ?? 4000);
+setTimeout(() => {
+  narrateFirstChapter(store, prepared.tour);
+  console.log('Wrote the narration of C1.');
+}, delay);

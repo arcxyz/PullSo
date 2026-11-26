@@ -1,0 +1,339 @@
+// The HTML that the server renders: valid markup, escaped text, and the parts the browser
+// script relies on (declarative shadow DOM for diffs, notes in slots, live-update URL).
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { HtmlValidate } from 'html-validate';
+import { afterAll, describe, expect, it } from 'vitest';
+import { buildTour, TourStore, UI_STRINGS } from '../../plugin/src/core/index.ts';
+import { createApp } from '../../plugin/src/server/index.ts';
+import { demoTour, narrateFirstChapter } from '../fixtures/demo-tour.ts';
+import { docsFileBytes, docsHeadFile, docsTour } from '../fixtures/docs-tour.ts';
+import { codeLines, diffOf, fakePr } from '../helpers.ts';
+
+const dir = mkdtempSync(join(tmpdir(), 'pullso-pages-'));
+const store = new TourStore(join(dir, 'tours.db'));
+const prepared = demoTour();
+store.save(prepared);
+const { tour } = prepared;
+narrateFirstChapter(store, tour);
+const app = createApp({ store });
+const pr = '/acme/shop/pull/7';
+const get = async (path: string) => (await app.request(path)).text();
+// A second PR with rendered Markdown, images and a package card.
+const docs = docsTour();
+store.save(docs);
+const docsApp = createApp({ store, headFile: docsHeadFile, fileBytes: docsFileBytes });
+
+afterAll(() => {
+  store.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const validator = new HtmlValidate({
+  extends: ['html-validate:recommended'],
+  rules: {
+    // Formatting is not what these tests are about.
+    'doctype-style': 'off',
+    'void-style': 'off',
+    'no-trailing-whitespace': 'off',
+    // The attention budget bar sizes its parts inline.
+    'no-inline-style': ['error', { allowedProperties: ['width', 'left', 'top'] }],
+  },
+});
+
+/** Empties every shadow root's template, nested ones included (a rendered document holds code diffs). */
+function withoutShadowRoots(markup: string): string {
+  let out = '';
+  let depth = 0;
+  for (const part of markup.split(/(<template shadowrootmode="open">|<\/template>)/)) {
+    if (part === '<template shadowrootmode="open">') {
+      if (depth++ === 0) out += part;
+    } else if (part === '</template>' && depth > 0) {
+      if (--depth === 0) out += part;
+    } else if (depth === 0) out += part;
+  }
+  return out;
+}
+
+/**
+ * Validates our markup. A shadow root holds @pierre/diffs' markup or a rendered document
+ * (tested in prose.test.ts), so it is left out.
+ */
+async function validate(markup: string) {
+  const ours = withoutShadowRoots(markup);
+  const report = await validator.validateString(ours);
+  return report.results.flatMap((result) => result.messages.map((m) => `${m.ruleId} at ${m.line}:${m.column}: ${m.message}`));
+}
+
+describe('markup', () => {
+  const pages = ['/', pr, ...tour.chapters.map((c) => `${pr}/${c.id}`), `${pr}/C3?open=F3`, `${pr}/summary`, `${pr}/files?q=cart`, '/acme/shop/pull/99'];
+  it.each(pages)('%s is valid HTML', async (path) => {
+    expect(await validate(await get(path))).toEqual([]);
+  });
+
+  const docsPr = '/acme/shop/pull/8';
+  const folded = docs.tour.chapters.filter((c) => c.kind === 'noise').map((c) => {
+    const files = [...new Set(c.hunkIds.map((id) => docs.tour.hunks.find((h) => h.id === id)!.fileId))];
+    return `${docsPr}/${c.id}?open=${files.join(',')}`;
+  });
+  const docsPages = [docsPr, ...docs.tour.chapters.map((c) => `${docsPr}/${c.id}`), ...folded];
+  it.each(docsPages)('%s, with documents, images and packages, is valid HTML', async (path) => {
+    expect(await validate(await (await docsApp.request(path)).text())).toEqual([]);
+  });
+});
+
+describe('chapter pages', () => {
+  const c1 = tour.chapters[0]!;
+
+  it('renders each hunk as a diff in a declarative shadow root, with test notes slotted into it', async () => {
+    const page = await get(`${pr}/${c1.id}`);
+    for (const hunk of c1.hunkIds) {
+      expect(page).toMatch(new RegExp(`<diffs-container id="diff-${hunk}-[\\w-]+"><template shadowrootmode="open">`));
+    }
+    const notes = [...page.matchAll(/<div class="diff-note" slot="(annotation-(?:additions|deletions)-\d+)"/g)].map((m) => m[1]);
+    expect(notes).toHaveLength(2);
+    for (const slot of notes) expect(page).toContain(`name="${slot}"`);
+  });
+
+  it('hides comment-only lines when the reader asks to', async () => {
+    const lines = (page: string) => (page.match(/data-line="/g) ?? []).length;
+    const shown = await get(`${pr}/${c1.id}`);
+    store.setSetting('prefs.hideComments', '1');
+    try {
+      const hidden = await get(`${pr}/${c1.id}`);
+      expect(hidden).toContain('3 comment lines hidden');
+      expect(lines(hidden)).toBe(lines(shown) - 3);
+    } finally {
+      store.setSetting('prefs.hideComments', '0');
+    }
+  });
+
+  it('puts tests before code when the reader asks to', async () => {
+    const order = (page: string) => [...page.matchAll(/<h2 class="part-head">\s*(\w+)/g)].map((m) => m[1]);
+    expect(order(await get(`${pr}/${c1.id}`))).toEqual(['Code', 'Tests']);
+    store.setSetting('prefs.testsFirst', '1');
+    try {
+      expect(order(await get(`${pr}/${c1.id}`))).toEqual(['Tests', 'Code']);
+    } finally {
+      store.setSetting('prefs.testsFirst', '0');
+    }
+  });
+
+  it('keeps a folded file closed until the reader opens it', async () => {
+    const folded = tour.chapters.find((c) => c.kind === 'noise')!;
+    const file = tour.files.find((f) => f.path === 'package-lock.json')!;
+    const closed = await get(`${pr}/${folded.id}`);
+    expect(closed).not.toContain('<diffs-container');
+    expect(closed).toContain(`href="${pr}/${folded.id}?open=${file.id}#file-${file.id}"`);
+    expect(await get(`${pr}/${folded.id}?open=${file.id}`)).toContain('<diffs-container');
+  });
+
+  it('marks the chapter being read in the chapter list', async () => {
+    expect(await get(`${pr}/${c1.id}`)).toMatch(new RegExp(`<a class="item active" href="${pr}/${c1.id}" aria-current="page">`));
+  });
+});
+
+describe('finding your way', () => {
+  const [c1, c2] = tour.chapters;
+
+  it('keeps the position, the way on and "Mark reviewed" in a bar above the chapter', async () => {
+    const page = await get(`${pr}/${c1!.id}`);
+    const bar = /<div class="chapter-bar">([\s\S]*?)<header>/.exec(page)?.[1] ?? '';
+    expect(bar).toContain('Chapter 1 of 2');
+    expect(bar).toContain('0 of 2 files seen');
+    expect(bar).toContain(`href="${pr}" rel="prev"`);
+    expect(bar).toContain(`href="${pr}/${c2!.id}" rel="next"`);
+    expect(bar).toMatch(new RegExp(`<form method="post" action="${pr}/${c1!.id}/reviewed">[\\s\\S]*id="reviewed-next"`));
+    expect(page).toContain(`data-unreviewed="${pr}/${c2!.id}"`);
+  });
+
+  it('offers "Seen" on every file of a chapter, as a form that works without JavaScript', async () => {
+    const page = await get(`${pr}/${c1!.id}`);
+    for (const fileId of new Set(c1!.hunkIds.map((id) => tour.hunks.find((h) => h.id === id)!.fileId))) {
+      expect(page).toMatch(
+        new RegExp(`<form method="post" action="${pr}/${c1!.id}/seen"[^>]*>\\s*<input type="hidden" name="file" value="${fileId}" />`),
+      );
+    }
+  });
+
+  it('lists the chapters to read carefully on the overview', async () => {
+    const page = await get(pr);
+    expect(page).toMatch(/<h2>Read these carefully<\/h2>\s*<ol class="chapter-list">[\s\S]*?Discounts come off before tax/);
+  });
+
+  it('ends with a summary: what is left, what to look at, and the way to GitHub', async () => {
+    const page = await get(`${pr}/summary`);
+    expect(page).toContain('<title>Review summary · Add discounts · PullSo</title>'.replace('Add discounts', tour.pr.title));
+    expect(page).toContain('You reviewed 0 of 2 chapters.');
+    expect(page).toContain('Check that <code>discounted()</code> clamps at zero after rounding.');
+    expect(page).toContain(`<a class="button primary" href="${tour.pr.url}/files" target="_blank" rel="noopener">Leave your review on GitHub</a>`);
+  });
+
+  it('offers a note on every hunk, as a form inside a details element', async () => {
+    const page = await get(`${pr}/${c1!.id}`);
+    for (const hunk of c1!.hunkIds) {
+      expect(page).toMatch(
+        new RegExp(`<details class="note-editor" id="note-editor-${hunk}-new">\\s*<summary>Add a note</summary>\\s*<form method="post" action="${pr}/${c1!.id}/note"[^>]*>\\s*<input type="hidden" name="hunk" value="${hunk}" />`),
+      );
+    }
+  });
+
+  it('tells which files new commits changed after the reader had seen them', async () => {
+    const files = (b: string) => ({ 'src/a.ts': `${codeLines('a', 20)}export const added = 1;\n`, 'src/b.ts': `${codeLines('b', 20)}${b}` });
+    const base = { 'src/a.ts': codeLines('a', 20), 'src/b.ts': codeLines('b', 20) };
+    const build = (sha: string, b: string) => buildTour({ pr: fakePr({ number: 14, headSha: sha.repeat(40) }), diff: diffOf(base, files(b)), source: 'api' });
+    const first = build('1', 'export const b = 1;\n');
+    store.save(first);
+    store.markHunks(first.tour, first.tour.hunks.map((h) => h.id), true);
+    const second = build('2', 'export const b = 2;\n');
+    store.save(second);
+    const overview = await get('/acme/shop/pull/14');
+    expect(overview).toMatch(/New commits changed 1 file you had already seen\.[\s\S]*?<code>src\/b\.ts<\/code>/);
+    expect(overview).toContain('aria-label="Changed since you reviewed it"');
+    const chapter = second.tour.chapters.find((c) => c.hunkIds.some((id) => second.tour.hunks.find((h) => h.id === id)!.path === 'src/b.ts'))!;
+    const page = await get(`/acme/shop/pull/14/${chapter.id}`);
+    expect(page).toMatch(/<span class="path">src\/b\.ts<\/span>\s*<span class="tag tag-changed">Changed since you saw it<\/span>/);
+    expect(await validate(page)).toEqual([]);
+  });
+
+  it('links the parts of a file split across chapters', async () => {
+    const split = buildTour({ pr: fakePr({ number: 13 }), diff: diffOf({}, { 'src/big/module.ts': codeLines('big', 1000) }), source: 'api' });
+    store.save(split);
+    const parts = split.tour.chapters.filter((c) => c.kind !== 'noise');
+    expect(parts.length).toBeGreaterThan(1);
+    const file = split.tour.files[0]!;
+    const first = await get(`/acme/shop/pull/13/${parts[0]!.id}`);
+    expect(first).toContain(`<a class="file-part" href="/acme/shop/pull/13/${parts[1]!.id}#file-${file.id}">This file continues in ${parts[1]!.id}`);
+    expect(first).toMatch(/<h1>module\.ts, part 1 of \d+<\/h1>\s*<p class="where">src\/big<\/p>/);
+    const second = await get(`/acme/shop/pull/13/${parts[1]!.id}`);
+    expect(second).toContain(`<a class="file-part" href="/acme/shop/pull/13/${parts[0]!.id}#file-${file.id}"><span aria-hidden="true">← </span>The part before is in ${parts[0]!.id}`);
+    expect(await validate(second)).toEqual([]);
+  });
+});
+
+describe('every page', () => {
+  it.each(['/', pr, `${pr}/${tour.chapters[0]!.id}`, '/acme/shop/pull/99'])('%s starts with a link that skips to its content', async (path) => {
+    const page = await get(path);
+    expect(page).toMatch(/<body[^>]*>\s*<a class="skip" href="#content">Skip to content<\/a>/);
+    expect(page).toMatch(/<main[^>]* id="content"/);
+  });
+});
+
+describe('accessible names', () => {
+  it('names the tab after the chapter, so open tabs can be told apart', async () => {
+    const c1 = tour.chapters[0]!;
+    expect(await get(`${pr}/${c1.id}`)).toContain(`<title>Discounts come off before tax · ${c1.id} · PullSo</title>`);
+  });
+
+  it("gives each chapter's attention and size in words, not only as a shape and a number", async () => {
+    const page = await get(pr);
+    const c1 = tour.chapters[0]!;
+    const attention = tour.narrations[c1.id]?.attention ?? store.get(tour.id)!.narrations[c1.id]!.attention;
+    expect(page).toContain(`<span class="sr-only">${UI_STRINGS[`attention.${attention}`]}, ${c1.lines} lines</span>`);
+  });
+
+  it("shows the narrator's concern about a test under the test's line", async () => {
+    const page = await get(`${pr}/${tour.chapters[0]!.id}`);
+    expect(page).toMatch(/<div class="diff-note" slot="annotation-[^"]+" id="note-T\d+">[\s\S]*?<span class="concern-label">Concern<\/span> <span>Its expected total changed/);
+  });
+
+  it('folds how a point works under it', async () => {
+    const page = await get(`${pr}/${tour.chapters[0]!.id}`);
+    expect(page).toMatch(/<details class="detail"><summary>How it works<\/summary><p>Only <code>TAX<\/code> changes; every total that adds tax reads it\.<\/p><\/details>/);
+  });
+
+  it("lists the chapter's tests in one table, with what each verifies and the narrator's concern", async () => {
+    const page = await get(`${pr}/${tour.chapters[0]!.id}`);
+    const table = page.match(/<table class="test-table">[\s\S]*?<\/table>/)?.[0] ?? '';
+    expect(table).toMatch(/<th scope="col">Test<\/th><th scope="col">What it verifies<\/th>/);
+    const rows = [...table.matchAll(/<tr class="test" id="test-(T\d+)">/g)].map((m) => m[1]);
+    expect(rows).toHaveLength(2);
+    // The changed test carries a concern, so it comes first.
+    expect(table).toMatch(/<tr class="test" id="test-T\d+">\s*<th scope="row">[\s\S]*?status-changed[\s\S]*?<span class="concern-label">Concern<\/span> Its expected total changed/);
+    expect(table.indexOf('status-changed')).toBeLessThan(table.indexOf('status-added'));
+  });
+
+  it('tells how to start a tour for a PR that has none, with the command ready to copy', async () => {
+    const page = await get('/acme/shop/pull/99');
+    expect(page).toContain('<code>/pullso:tour https://github.com/acme/shop/pull/99</code>');
+    expect(page).toContain('<a href="/">All tours</a>');
+  });
+});
+
+describe('a chapter with many tests', () => {
+  const cases = Array.from({ length: 7 }, (_, i) => `it('adds ${i} and 1', () => {\n  expect(add(${i}, 1)).toBe(${i + 1});\n});\n`);
+  cases[5] = "it.only('adds 5 and 1', () => {\n  expect(add(5, 1)).toBe(6);\n});\n";
+  const many = buildTour({
+    pr: fakePr({ number: 9, url: 'https://github.com/acme/shop/pull/9', title: 'Add numbers' }),
+    source: 'api',
+    diff: diffOf(
+      { 'src/add.ts': '' },
+      { 'src/add.ts': 'export const add = (a: number, b: number) => a + b;\n', 'src/add.test.ts': `import { expect, it } from 'vitest';\nimport { add } from './add';\n\n${cases.join('\n')}` },
+    ),
+  });
+  store.save(many);
+  const focused = many.tour.tests!.find((test) => test.warnings.some((w) => w.kind === 'focused'))!;
+  const chapter = many.tour.chapters.find((c) => c.hunkIds.includes(focused.hunkIds[0]!))!;
+
+  it('puts the tests with a warning first and folds the ones past five', async () => {
+    const page = await get(`/acme/shop/pull/9/${chapter.id}`);
+    const rows = [...page.matchAll(/<tr class="test" id="test-(T\d+)">/g)].map((m) => m[1]);
+    expect(rows).toHaveLength(7);
+    expect(rows[0]).toBe(focused.id);
+    expect(page).toMatch(/<\/table>\s*<details class="more-tests" id="more-tests-T1">\s*<summary>Show 2 more tests<\/summary>\s*<table class="test-table">/);
+    expect(await validate(page)).toEqual([]);
+  });
+});
+
+describe('text from the PR and from Claude', () => {
+  it('is escaped, while backticks and bold in narrated prose become markup', async () => {
+    const hostile = buildTour({
+      pr: fakePr({ number: 12, title: '<img src=x onerror=alert(1)>', body: '</pre><script>alert(2)</script>' }),
+      diff: diffOf({ 'a.ts': 'const a = 1;\n' }, { 'a.ts': 'const a = "<b>";\n' }),
+      source: 'api',
+    });
+    store.save(hostile);
+    const chapter = hostile.tour.chapters[0]!;
+    store.update({
+      ...hostile.tour,
+      narrations: {
+        [chapter.id]: {
+          title: 'Uses <b> & `x<y`',
+          summary: '**Bold** with <i>tags</i>',
+          points: [],
+          reviewFocus: [],
+          attention: 'normal',
+          narratedAt: new Date().toISOString(),
+        },
+      },
+    });
+    const overview = await get('/acme/shop/pull/12');
+    expect(overview).not.toContain('<img src=x');
+    expect(overview).not.toContain('<script>alert(2)');
+    expect(overview).toContain('&lt;img src=x onerror=alert(1)&gt;');
+    const page = await get(`/acme/shop/pull/12/${chapter.id}`);
+    expect(page).toContain('<h1>Uses &lt;b&gt; &amp; `x&lt;y`</h1>');
+    expect(page).toContain('<strong>Bold</strong> with &lt;i&gt;tags&lt;/i&gt;');
+    expect(await validate(page)).toEqual([]);
+  });
+});
+
+describe('language', () => {
+  const spanish = buildTour({ pr: fakePr({ number: 11 }), diff: diffOf({ 'a.ts': 'a\n' }, { 'a.ts': 'b\n' }), source: 'api' });
+  spanish.tour.language = 'es';
+  store.save(spanish);
+
+  it('keeps the interface in English until Claude translates it', async () => {
+    const page = await get('/acme/shop/pull/11');
+    expect(page).toContain('<html lang="en">');
+    expect(page).toContain(UI_STRINGS['overview.start']);
+  });
+
+  it('shows translated interface texts once they are stored', async () => {
+    store.setSetting('ui:es', JSON.stringify({ strings: { 'overview.start': 'Empezar' }, source: { 'overview.start': UI_STRINGS['overview.start'] } }));
+    const page = await get('/acme/shop/pull/11');
+    expect(page).toContain('<html lang="es">');
+    expect(page).toContain('Empezar <kbd>j</kbd>');
+  });
+});

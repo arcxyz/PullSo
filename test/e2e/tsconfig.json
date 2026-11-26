@@ -1,0 +1,9 @@
+{
+  // Browser tests also hold code that runs in the page (page.evaluate), so they see DOM types.
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["es2024", "dom", "dom.iterable"]
+  },
+  "include": ["."],
+  "exclude": []
+}

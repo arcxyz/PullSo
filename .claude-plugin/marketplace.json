@@ -1,0 +1,12 @@
+{
+  "name": "pullso",
+  "owner": { "name": "arcxyz" },
+  "description": "PullSo: guided tours for reviewing large pull requests",
+  "plugins": [
+    {
+      "name": "pullso",
+      "source": "./plugin",
+      "description": "Guided review tours of large GitHub pull requests, written by Claude in your session"
+    }
+  ]
+}

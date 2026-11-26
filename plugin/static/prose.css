@@ -1,0 +1,243 @@
+/* A Markdown change, rendered. This sheet lives inside each document's shadow root, so the
+   page's styles do not reach the document and the document's do not reach the page; only
+   the page's color variables (custom properties inherit) come through. */
+:host {
+  display: block;
+  --add-bg: #dafbe1;
+  --add-mark: #aceebb;
+  --del-bg: #ffebe9;
+  --del-mark: #ffcecb;
+}
+
+@media (prefers-color-scheme: dark) {
+  :host {
+    --add-bg: #12301b;
+    --add-mark: #1f6f3a;
+    --del-bg: #3d1416;
+    --del-mark: #8e1519;
+  }
+}
+
+.prose {
+  padding: 4px 0;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+  color: var(--text);
+}
+
+.block {
+  padding: 2px 16px 2px 14px;
+  border-left: 3px solid transparent;
+}
+.block > :first-child {
+  margin-top: 0.5em;
+}
+.block > :last-child {
+  margin-bottom: 0.5em;
+}
+.block[data-diff='same'] {
+  color: var(--text-2);
+}
+.block[data-diff='added'] {
+  background: var(--add-bg);
+  border-left-color: var(--ok);
+}
+.block[data-diff='removed'] {
+  background: var(--del-bg);
+  border-left-color: var(--high);
+}
+.block[data-diff='removed'] > :not(pre, [data-hidden]) {
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--high) 60%, transparent);
+}
+.block[data-diff='changed'] {
+  border-left-color: var(--medium);
+}
+
+ins {
+  background: var(--add-mark);
+  text-decoration: none;
+  border-radius: 2px;
+}
+del {
+  background: var(--del-mark);
+  text-decoration: line-through;
+  border-radius: 2px;
+}
+li[data-diff='added'],
+tr[data-diff='added'] {
+  background: var(--add-bg);
+}
+li[data-diff='removed'],
+tr[data-diff='removed'] {
+  background: var(--del-bg);
+  text-decoration: line-through;
+}
+li[data-diff='added']::marker {
+  color: var(--ok);
+}
+li[data-diff='removed']::marker {
+  color: var(--high);
+}
+
+/* A link or image whose target changed: the new target shows next to it. */
+[data-changed] {
+  text-decoration: underline dotted var(--medium);
+  text-underline-offset: 3px;
+}
+a[data-changed]::after {
+  content: ' → ' attr(data-href);
+  font: 0.8em var(--mono);
+  color: var(--medium);
+}
+
+/* What rendering would hide. */
+[data-hidden='comment'] {
+  font: 0.85em var(--mono);
+  color: var(--medium);
+  background: var(--medium-soft);
+  border: 1px dashed var(--focus-border);
+  border-radius: 4px;
+  padding: 0 4px;
+  white-space: pre-wrap;
+}
+[data-hidden='char'] {
+  font: 0.75em var(--mono);
+  color: var(--surface);
+  background: var(--high);
+  border-radius: 3px;
+  padding: 0 3px;
+}
+/* An invisible character the PR adds or removes: the code stays readable, not tinted. */
+[data-hidden='char'] :is(ins, del) {
+  background: none;
+  color: inherit;
+}
+p[data-hidden='html'] {
+  color: var(--high);
+  font-size: 0.9em;
+  margin-bottom: 0;
+}
+pre[data-hidden='html'] {
+  border: 1px dashed var(--high);
+  white-space: pre-wrap;
+}
+.remote-image {
+  font-size: 0.85em;
+  border: 1px dashed var(--border);
+  border-radius: 4px;
+  padding: 1px 6px;
+  color: var(--text-2);
+  text-decoration: none;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  margin: 0.8em 0 0.4em;
+  line-height: 1.25;
+}
+h1,
+h2 {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 0.25em;
+}
+h1 {
+  font-size: 1.6em;
+}
+h2 {
+  font-size: 1.35em;
+}
+h3 {
+  font-size: 1.15em;
+}
+a {
+  color: var(--accent);
+}
+code {
+  font: 0.88em var(--mono);
+  background: var(--surface-2);
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+}
+pre {
+  font-family: var(--mono);
+  background: var(--surface-2);
+  padding: 12px;
+  border-radius: 6px;
+  overflow-x: auto;
+}
+pre code {
+  background: none;
+  padding: 0;
+}
+table {
+  border-collapse: collapse;
+  display: block;
+  overflow-x: auto;
+  max-width: 100%;
+}
+th,
+td {
+  border: 1px solid var(--border);
+  padding: 4px 10px;
+  text-align: left;
+  vertical-align: top;
+}
+img {
+  max-width: 100%;
+}
+blockquote {
+  margin-left: 0;
+  padding-left: 1em;
+  border-left: 3px solid var(--border);
+  color: var(--text-2);
+}
+details {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 10px;
+}
+hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+diffs-container {
+  display: block;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+/* A diagram that changed: before and after side by side, one above the other on a phone. */
+.sides {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 12px;
+}
+figure {
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px;
+  background: var(--surface);
+}
+figure[data-side='before'] {
+  border-top: 3px solid var(--high);
+}
+figure[data-side='after'] {
+  border-top: 3px solid var(--ok);
+}
+figcaption {
+  font-size: 0.8em;
+  color: var(--text-2);
+}
+.diagram img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+}

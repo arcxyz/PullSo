@@ -1,0 +1,17 @@
+{
+  "name": "pullso",
+  "displayName": "PullSo",
+  "version": "0.1.0",
+  "description": "Guided review tours of large GitHub pull requests: chapters of 200 to 400 lines, risk first, every claim cited and checked against the diff. Claude in your session writes the tour.",
+  "author": { "name": "arcxyz" },
+  "repository": "https://github.com/arcxyz/pullso",
+  "license": "MIT",
+  "keywords": ["code-review", "pull-requests", "github"],
+  "userConfig": {
+    "language": {
+      "type": "string",
+      "title": "Tour language",
+      "description": "The language of every tour and its page, as a code or a name (es, Spanish, pt-BR). Leave it empty to use the language Claude answers you in."
+    }
+  }
+}

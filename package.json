@@ -1,0 +1,26 @@
+{
+  "name": "pullso",
+  "private": true,
+  "description": "Guided tours of large GitHub pull requests for human reviewers",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=26.13.0"
+  },
+  "scripts": {
+    "postinstall": "node scripts/postinstall.ts",
+    "demo": "node scripts/demo.ts",
+    "test": "vitest run",
+    "test:e2e": "vitest run --config test/e2e/vitest.config.ts",
+    "typecheck": "tsc -p tsconfig.json && tsc -p test/e2e && tsc -p tsconfig.browser.json"
+  },
+  "devDependencies": {
+    "@types/hast": "3.0.5",
+    "@types/mdast": "4.0.4",
+    "@types/node": "26.6.10",
+    "html-validate": "11.22.1",
+    "playwright": "1.65.1",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  }
+}
