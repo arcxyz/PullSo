@@ -77,6 +77,7 @@ describe('a chapter read with the syntax analysis', () => {
     const page = await get(`${pr}/${tax}`);
     const outline = part(page, '<section class="outline">', 'section');
     expect(outline).toContain('<code class="declaration">export function taxRate(country: string<ins>, region?: string</ins>): number</code>');
+    expect(outline).toMatch(/<span class="kind">function<\/span>\s*<code>tax<wbr>Rate<\/code>/);
     // Users in other chapters link to their hunk, with the chapter's id; a test is named by its file.
     expect(outline).toContain(`<a href="${pr}/${api}#hunk-${summaryLine.hunkIds[0]}"><code>summaryLine</code></a> <a class="where" href="${pr}/${api}#hunk-${summaryLine.hunkIds[0]}">${api}</a>`);
     expect(outline).toContain(`<code>cartTotal</code></a> <a class="where" href="${pr}/${cart}#hunk-`);
@@ -134,7 +135,9 @@ describe('the rest of a tour read with the syntax analysis', () => {
     const page = await get(pr);
     expect(await validate(page)).toEqual([]);
     const list = part(page, '<section class="api-overview">', 'section');
-    const names = [...list.matchAll(/<code>(\w+)<\/code>/g)].map((m) => m[1]);
+    // Each name may wrap between its words, so a long one does not widen the page on a phone.
+    expect(list).toContain('<code>tax<wbr>Rate</code>');
+    const names = [...list.matchAll(/<code>([\w<>]+)<\/code>/g)].map((m) => m[1]!.replaceAll('<wbr>', ''));
     expect(names).toEqual(['taxRate', 'cartTotal', 'summaryLine', 'roundCents']);
   });
 

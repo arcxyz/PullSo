@@ -4,6 +4,8 @@ What changes for users in each version of PullSo. Claude Code gives you a new ve
 
 ## Unreleased
 
+- On a phone, a chapter with long function or class names no longer scrolls sideways: the names in its list of changes wrap between words.
+
 ## 0.1.0 (2026-11-26)
 
 The first public version.

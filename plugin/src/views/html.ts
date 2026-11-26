@@ -29,6 +29,12 @@ export function keys(text: string): HtmlEscapedString {
   return raw(escapeHtml(text).replace(/`([^`\n]+)`/g, '<kbd>$1</kbd>'));
 }
 
+/** A code name that may wrap between its words: `cart<wbr>Total`, `REGION_<wbr>RATES`, `Cart.<wbr>total`. */
+export const breakable = (name: string): Html => {
+  const pieces = name.split(/(?<=[a-z0-9])(?=[A-Z])|(?<=[._/-])(?=\w)/);
+  return html`${pieces.map((piece, i) => (i ? html`<wbr>${piece}` : html`${piece}`))}`;
+};
+
 /** A `lang` attribute when the text is in a language other than the page's. */
 export const langAttr = (lang: string | undefined) => (lang ? html` lang="${lang}"` : empty);
 

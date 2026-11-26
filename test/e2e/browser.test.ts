@@ -575,6 +575,16 @@ describe('the syntax analysis in the browser', () => {
     }
   });
 
+  it('wraps long definition names in the outline on a phone instead of widening the page', async () => {
+    const chapter = chapterOf(taxRate().hunkIds[0]!);
+    const page = await open(`${billingPr}/${chapter}`, phone);
+    const long = 'GoogleCalendarCreateEventService.findFirstOccurrenceAsListedBySync';
+    await page.evaluate((name) => {
+      for (const code of document.querySelectorAll('.outline li > code:not(.declaration), .outline .users code')) code.textContent = name;
+    }, long);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  });
+
   it('opens who uses a definition with JavaScript turned off', async () => {
     const hunk = taxRate().hunkIds[0]!;
     const page = await open(`${billingPr}/${chapterOf(hunk)}`, { javaScriptEnabled: false });

@@ -9,7 +9,7 @@ import { sequenceFacts, type StepChange } from '../core/sequence.ts';
 import type { ChapterStructure, StructureLayout } from '../core/structure.ts';
 import type { Coverage, MapEdge } from '../core/visuals.ts';
 import type { SequenceVisual, TableVisual, Tour, UseKind, Visual } from '../core/types.ts';
-import { empty, html, langAttr, rich, type Html } from './html.ts';
+import { breakable, empty, html, langAttr, rich, type Html } from './html.ts';
 import type { TourLinks } from './layout.ts';
 import { attentionOf, mainChapters } from './sidebar.ts';
 import { changeMark, changeText, kindText, symbolsOf } from './symbols.ts';
@@ -302,12 +302,6 @@ function caseTable(texts: Texts, links: TourLinks, visual: TableVisual, lang: st
 }
 
 const STEP_CHANGES: readonly StepChange[] = ['new', 'changed', 'removed', 'same'];
-
-/** A code name that may wrap between its words: `cart<wbr>Total`, `REGION_<wbr>RATES`, `Cart.<wbr>total`. */
-const breakable = (name: string): Html => {
-  const pieces = name.split(/(?<=[a-z0-9])(?=[A-Z])|(?<=[._/-])(?=\w)/);
-  return html`${pieces.map((piece, i) => (i ? html`<wbr>${piece}` : html`${piece}`))}`;
-};
 
 /**
  * A narrator's sequence: the participants, each linked to the definition it names when the

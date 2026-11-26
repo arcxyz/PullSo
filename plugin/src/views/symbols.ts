@@ -4,7 +4,7 @@
 import { diffWordsWithSpace } from 'diff';
 import type { Chapter, FileChange, HunkMeta, SymbolChange, SymbolKind, SymbolUse, Tour, TourSymbol } from '../core/types.ts';
 import type { SignatureChange } from '../core/visuals.ts';
-import { empty, html, type Html } from './html.ts';
+import { breakable, empty, html, type Html } from './html.ts';
 import type { TourLinks } from './layout.ts';
 import type { Texts } from './texts.ts';
 
@@ -194,10 +194,10 @@ export function chapterOutline(texts: Texts, links: TourLinks, symbols: Symbols,
       ${changeMark(first.change)}
       <span class="kind">${kindText(texts, first.kind, row.symbols.length)}</span>
       ${!run
-        ? html`<code>${first.qname}</code>`
+        ? html`<code>${breakable(first.qname)}</code>`
         : row.symbols.every((s) => s.qname === first.qname)
-          ? html`<code>${first.qname}</code> <span class="muted">${t('outline.inFiles', { count: new Set(row.symbols.map((s) => s.fileId)).size })}</span>`
-          : html`<code>${first.qname}</code> <span aria-hidden="true">…</span> <code>${last.qname}</code>`}
+          ? html`<code>${breakable(first.qname)}</code> <span class="muted">${t('outline.inFiles', { count: new Set(row.symbols.map((s) => s.fileId)).size })}</span>`
+          : html`<code>${breakable(first.qname)}</code> <span aria-hidden="true">…</span> <code>${breakable(last.qname)}</code>`}
       ${exportedPill(texts, first)}
       <span class="change">${changeText(texts, symbols, first)}</span>
       ${row.members ? html`<span class="muted">${t('symbol.members', { count: row.members })}</span>` : empty}
@@ -343,7 +343,7 @@ export function overviewApi(texts: Texts, links: TourLinks, symbols: Symbols): H
         return html`<li>
           ${changeMark(symbol.change)}
           <span class="kind">${kindText(texts, symbol.kind)}</span>
-          <code>${symbol.qname}</code>
+          <code>${breakable(symbol.qname)}</code>
           <span class="change">${changeText(texts, symbols, symbol)}</span>
           ${stillUsed ? html`<span class="tag tag-flag">${t('overview.api.stillUsed', { count: stillUsed })}</span>` : empty}
           <span class="muted" title="${file?.path ?? ''}">${fileName(file?.path ?? '')}</span>

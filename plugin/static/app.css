@@ -2679,8 +2679,11 @@ a.sequence-head:focus-visible {
       gap: 4px 8px;
       align-items: center;
     }
+    /* A long qualified name wraps between its words (breakable() in views/html.ts), or anywhere as a last resort, rather than widen the page on a phone. */
     & li > code:not(.declaration) {
+      min-width: 0;
       font-weight: 600;
+      overflow-wrap: anywhere;
     }
     & .kind,
     & .change {
@@ -2861,7 +2864,7 @@ a.sequence-head:focus-visible {
     gap: 4px 8px;
     align-items: center;
   }
-  /* A long qualified name breaks anywhere rather than widen the page on a phone. */
+  /* A long qualified name wraps between its words (breakable() in views/html.ts), or anywhere as a last resort, rather than widen the page on a phone. */
   & li > code {
     min-width: 0;
     font-weight: 600;
