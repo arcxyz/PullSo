@@ -68,6 +68,7 @@ Claude Code gives users a new PullSo only when the version in `plugin/.claude-pl
 | `plugin/static` | CSS, the icon, and `app.js`, the only script we write for the browser. |
 | `test/` | Unit, server and page tests. Browser tests are in `test/e2e`. |
 | `.github/workflows` | The tests that GitHub Actions runs on every pull request. |
+| `docs/images` | The screenshots in `README.md`, from a tour of a public pull request. |
 | `scripts/` | `postinstall.ts`, which installs `plugin/`'s packages, and `demo.ts`, which serves the sample tours. |
 | `.claude-plugin/marketplace.json` | Makes this repository a plugin marketplace. |
 

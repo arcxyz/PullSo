@@ -4,6 +4,13 @@ Guided tours for reviewing large GitHub pull requests.
 
 A big pull request is hard to read line by line. PullSo turns it into a short tour that you read chapter by chapter, with the risky changes first. Claude writes the explanations in your own Claude Code session, and PullSo checks every claim against the diff.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.webp">
+  <img src="docs/images/hero-light.webp" alt="PullSo's overview of a pull request in twentyhq/twenty. Of 5,798 changed lines, 1,426 are worth reading, in five chapters with the two that need care first. Below come the API changes, why the pull request exists, what behaves differently, and what could break outside the diff.">
+</picture>
+
+<sub>The tour of <a href="https://github.com/twentyhq/twenty/pull/31248">twentyhq/twenty#31248</a>, a real pull request. Every screenshot in this README comes from it.</sub>
+
 ## What you get
 
 - **Chapters of 200 to 400 lines** in a sensible reading order, with the risky changes first.
@@ -78,6 +85,11 @@ The tour keeps that choice. Ask for `by code` to go back.
 
 Each chapter starts with one sentence: what changes and why it matters. Then come the places to look at carefully, and a few short points. Open "How it works" under a point for the details.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/chapter-dark.webp">
+  <img src="docs/images/chapter-light.webp" alt="A chapter of the tour, marked Read carefully. One sentence says what changes and why it matters. A list shows each function and type the chapter changes, with the changed code that uses it, and a box names the two places to look at carefully.">
+</picture>
+
 - Click a chip like `H12` to jump to the change it cites.
 - Mark each file as **Seen**. A chapter is reviewed when all its files are seen.
 - **More context** shows 20 more lines around a change.
@@ -96,6 +108,13 @@ Each chapter starts with one sentence: what changes and why it matters. Then com
 | `?` | Show all shortcuts |
 
 Run the command again on the same pull request to open its tour. After new commits, PullSo builds a new tour. It keeps your marks on everything the new commits did not touch.
+
+The same tour on a phone:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/phones-dark.webp">
+  <img src="docs/images/phones-light.webp" alt="Two phones: the overview of the tour, and a chapter with its places to look at carefully and a sequence of calls.">
+</picture>
 
 ## What PullSo shows
 
@@ -117,6 +136,11 @@ In the languages PullSo parses (see [How it works](#how-it-works)):
 - PullSo flags tests that are focused or skipped, have no or weak assertions, only compare snapshots, or expect a different value than before.
 - The overview lists changed code that no test in the pull request mentions. PullSo reads the tests. It does not run them.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/tests-dark.webp">
+  <img src="docs/images/tests-light.webp" alt="The tests of a chapter in a table: what each added or removed test checks, with a concern that one test passes on any error.">
+</picture>
+
 ### Comments
 
 - Changes that only touch comments go into a folded chapter.
@@ -137,6 +161,11 @@ In the languages PullSo parses (see [How it works](#how-it-works)):
 - A table shows which tests of the pull request reach each chapter.
 - The overview lists the API changes of the whole pull request: exported definitions removed, moved or declared differently. A removed one that changed code still uses comes first.
 - Claude can add one diagram or table to a chapter when it explains better than text, for example a sequence of calls. Each step cites the code. In a sequence, PullSo checks the steps against the calls it finds in the code: it marks each step as new, changed, removed or already there, links each function or class to its definition, and marks a step it cannot find in the code.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/sequence-dark.webp">
+  <img src="docs/images/sequence-light.webp" alt="A sequence diagram in a chapter: how Google stores a new repeating event, in five calls. Each step cites its change, and steps the pull request adds or changes are marked new or changes.">
+</picture>
 
 ## How it works
 
