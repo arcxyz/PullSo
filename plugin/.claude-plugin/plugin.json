@@ -1,7 +1,7 @@
 {
   "name": "pullso",
   "displayName": "PullSo",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Guided review tours of large GitHub pull requests: chapters of 200 to 400 lines, risk first, every claim cited and checked against the diff. Claude in your session writes the tour.",
   "author": { "name": "arcxyz" },
   "repository": "https://github.com/arcxyz/pullso",

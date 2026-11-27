@@ -1,6 +1,6 @@
 {
   "name": "pullso-plugin",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "PullSo as a Claude Code plugin: /pullso:tour <PR url>. Runtime dependencies only: Claude Code installs them from package-lock.json.",
   "license": "MIT",
