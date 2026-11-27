@@ -234,6 +234,8 @@ export const UI_STRINGS = {
   'symbol.kind.props': '{count, plural, one {props} other {props}}',
   'symbol.kind.rule': '{count, plural, one {CSS rule} other {CSS rules}}',
   'symbol.kind.key': '{count, plural, one {key} other {keys}}',
+  'symbol.kind.resource': '{count, plural, one {resource} other {resources}}',
+  'symbol.kind.output': '{count, plural, one {output} other {outputs}}',
   'chapter.diffError': 'Could not load the diff: {message}',
   'chapter.tooBig': 'Too big to show at once; {count, plural, one {# hunk} other {# hunks}} not loaded.',
   'chapter.showDiff': 'Show diff',

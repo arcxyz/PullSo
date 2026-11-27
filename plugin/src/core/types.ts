@@ -80,6 +80,9 @@ export type SyntaxLanguage =
   | 'php'
   | 'css'
   | 'json'
+  | 'yaml'
+  | 'toml'
+  | 'hcl'
   | 'bash'
   | 'go'
   | 'rust'
@@ -107,7 +110,9 @@ export type SymbolKind =
   | 'macro'
   | 'props'
   | 'rule'
-  | 'key';
+  | 'key'
+  | 'resource'
+  | 'output';
 
 /**
  * How a definition changed: "declaration" when its signature (or a type's whole text) changed,
@@ -414,7 +419,7 @@ export interface TourStats {
 }
 
 /** Version of the analysis a tour was built with; older stored tours are rebuilt. */
-export const TOUR_FORMAT = 5;
+export const TOUR_FORMAT = 6;
 
 export interface Tour {
   /** "owner/repo/number/headSha12". */

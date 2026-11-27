@@ -5,6 +5,7 @@ What changes for users in each version of PullSo. Claude Code gives you a new ve
 ## Unreleased
 
 - PullSo now parses Go, Rust, Java, C#, Ruby, C, C++ and PowerShell too. Each change names the function, method, struct or class it is in, and uses are followed through packages, modules, namespaces, `use` and `using`, includes and `require`, so files that define and use each other share a chapter.
+- PullSo now parses YAML, TOML and Terraform files too: changes name the key, variable, module or resource they are in, and Terraform changes link to the variables, outputs and modules they use. Helm templates are still read line by line.
 - On a phone, a chapter with long function or class names no longer scrolls sideways: the names in its list of changes wrap between words.
 
 ## 0.1.0 (2026-11-26)

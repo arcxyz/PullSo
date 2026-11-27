@@ -13,7 +13,7 @@ const CONTAINERS = new Set(['class', 'struct', 'interface', 'enum', 'namespace',
 /** Members too small to stand alone: they stay with their class. */
 const SMALL = new Set(['field', 'variable', 'key', 'props']);
 /** Definitions worth a hunk of their own. Constants, keys and CSS rules are cut only when long. */
-const BLOCKS = new Set(['function', 'component', 'method', 'class', 'struct', 'interface', 'type', 'enum', 'namespace', 'module', 'trait', 'impl']);
+const BLOCKS = new Set(['function', 'component', 'method', 'class', 'struct', 'interface', 'type', 'enum', 'namespace', 'module', 'trait', 'impl', 'resource']);
 const LONG = 10;
 
 interface Unit {

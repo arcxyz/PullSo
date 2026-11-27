@@ -141,6 +141,11 @@ class Modules {
     return this.files.filter((f) => f.path.startsWith(`${folder}/`));
   }
 
+  /** The other changed files in the folder of `path`. */
+  beside(path: string): AnalysedFile[] {
+    return this.files.filter((f) => f.path !== path && dirname(f.path) === dirname(path));
+  }
+
   /** What each file exports under a name, for `exported`. */
   readonly exports = new Map<AnalysedFile, Map<string, Target | undefined>>();
   /** Resolved specifiers by file and specifier: a PR reads the same imports for many uses. */
@@ -673,6 +678,8 @@ class Resolver {
   }
 
   private find(use: Use, file: AnalysedFile, head: FileSyntax, depth: number): Target[] {
+    if (file.language === 'hcl') return this.terraform(use, file, head);
+
     // CSS custom properties are global: every changed definition of the name counts.
     if (use.name.startsWith('--')) {
       return (this.byName.get(`${family(file.language)}\0${use.name}`) ?? []).map((t) => ({ ...t, doubtful: false }));
@@ -718,6 +725,28 @@ class Resolver {
     // PowerShell finds a command by its name alone, wherever it was loaded from: `Get-DbaDatabase`.
     const command = file.language === 'powershell' && use.kind === 'call' && !use.owner && use.name.includes('-');
     return [{ ...candidates[0]!, doubtful: !command }];
+  }
+
+  /**
+   * A Terraform module is the files of one folder: `var.region` and `aws_vpc.main` name blocks of
+   * that folder, and `module.vpc` gives the folder of the module's `source` for the variables its
+   * arguments set and the outputs read from it. A `.tfvars` file may sit in another folder than
+   * the variables it sets: there a match by name is kept when only one changed variable has it.
+   */
+  private terraform(use: Use, file: AnalysedFile, head: FileSyntax): Target[] {
+    let folder: string | undefined = dirname(file.path);
+    if (use.owner) {
+      // The module block may be in another file of the folder than the use.
+      const blocks = [head, ...this.modules.beside(file.path).map((f) => f.head ?? f.base)];
+      const binding = blocks.flatMap((s) => s?.imports ?? []).find((b) => b.local === use.owner);
+      folder = binding && this.modules.folder(file.path, binding.source);
+      if (folder === undefined) return [];
+    }
+    const named = this.byName.get(`hcl\0${use.name}`) ?? [];
+    const near = named.filter((c) => dirname(c.file.path) === folder);
+    if (near.length) return near.map((c) => ({ ...c, doubtful: false }));
+    if (!use.owner && file.path.endsWith('.tfvars') && named.length === 1) return [{ ...named[0]!, doubtful: true }];
+    return [];
   }
 
   private throughImport(use: Use, file: AnalysedFile, binding: ImportBinding): Target[] {

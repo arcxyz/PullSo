@@ -8,7 +8,7 @@ import type { FileStatus } from '../types.ts';
 import { matchMovesBetweenFiles, compareFile, type ChangedLines, type FileChanges } from './compare.ts';
 import { extractSvelte, extractVue } from './components.ts';
 import type { Grammar, SyntaxEngine } from './engine.ts';
-import { extractBash, extractCss, extractJson, extractPhp, extractPython, extractScript, type LineRanges, type UseLines } from './extract.ts';
+import { extractBash, extractCss, extractHcl, extractJson, extractPhp, extractPython, extractScript, extractToml, extractYaml, type LineRanges, type UseLines } from './extract.ts';
 import type { Definition, FileSyntax, SymbolKind, SyntaxLanguage } from './model.ts';
 import { extractCpp } from './cpp.ts';
 import { extractCsharp } from './csharp.ts';
@@ -38,6 +38,9 @@ const BY_EXTENSION: Array<[RegExp, SyntaxLanguage]> = [
   [/\.php$/i, 'php'],
   [/\.css$/i, 'css'],
   [/\.json$/i, 'json'],
+  [/\.ya?ml$/i, 'yaml'],
+  [/\.toml$/i, 'toml'],
+  [/\.(?:tf|tfvars|hcl)$/i, 'hcl'],
   [/\.(?:sh|bash)$/i, 'bash'],
   [/\.go$/i, 'go'],
   [/\.rs$/i, 'rust'],
@@ -74,6 +77,9 @@ const GRAMMARS: Record<SyntaxLanguage, Grammar[]> = {
   php: ['php'],
   css: ['css'],
   json: ['json'],
+  yaml: ['yaml'],
+  toml: ['toml'],
+  hcl: ['hcl'],
   bash: ['bash'],
   go: ['go'],
   rust: ['rust'],
@@ -109,6 +115,12 @@ export function extractFile(engine: SyntaxEngine, language: SyntaxLanguage, path
       return extractCss(engine, text, useLines);
     case 'json':
       return extractJson(engine, text);
+    case 'yaml':
+      return extractYaml(engine, text);
+    case 'toml':
+      return extractToml(engine, text);
+    case 'hcl':
+      return extractHcl(engine, path, text, lines);
     case 'bash':
       return extractBash(engine, text, useLines);
     case 'go':
@@ -184,8 +196,8 @@ function hunkSpans(hunks: readonly ParsedHunk[], side: 'base' | 'head'): Array<[
     .filter(([a, b]) => b >= a);
 }
 
-/** Definitions whose code runs: the ones that make calls. A class or a namespace is read through its members. */
-const RUNS: ReadonlySet<SymbolKind> = new Set(['function', 'method', 'component', 'variable', 'field']);
+/** Definitions whose code runs: the ones that make calls, or in Terraform refer to other blocks. A class or a namespace is read through its members. */
+const RUNS: ReadonlySet<SymbolKind> = new Set(['function', 'method', 'component', 'variable', 'field', 'resource', 'output']);
 
 /**
  * The lines to read uses on, once the definitions are known: those the hunks span, and every
@@ -239,6 +251,7 @@ export function analyseFiles(engine: SyntaxEngine, files: readonly DiffFile[], t
       // they tell which other changed definitions it calls before and after.
       const base = pair.base !== undefined && file.status !== 'added' ? extractFile(engine, language, file.oldPath ?? file.path, pair.base, aroundSpans(hunkSpans(file.hunks, 'base'))) : undefined;
       const head = pair.head !== undefined && file.status !== 'removed' ? extractFile(engine, language, file.path, pair.head, aroundSpans(hunkSpans(file.hunks, 'head'))) : undefined;
+      if (yamlTemplate(base, pair.base) || yamlTemplate(head, pair.head)) continue;
       result.set(file.path, {
         path: file.path,
         ...(file.oldPath ? { oldPath: file.oldPath } : {}),
@@ -268,6 +281,17 @@ export function analyseFiles(engine: SyntaxEngine, files: readonly DiffFile[], t
   }
   return result;
 }
+
+/** A `{{` or `{%` that opens a line or a value, as in Helm and Jinja templates. */
+const TEMPLATE_TAG = /^[ \t]*(?:- +)?(?:[\w./-]+: +)?\{[{%]/m;
+
+/**
+ * A Helm or Jinja template is YAML only once it is rendered: when the parser cannot read some
+ * of it, that is the template's own syntax, so the file is read line by line, not flagged as
+ * partly unparsed. A template inside a block of text (as in a chart's values) reads fine.
+ */
+const yamlTemplate = (syntax: FileSyntax | undefined, text: string | undefined): boolean =>
+  syntax?.language === 'yaml' && syntax.errors.length > 0 && text !== undefined && TEMPLATE_TAG.test(text);
 
 /** Definitions longer than this are not compared line by line. */
 const MOVE_MAX_LINES = 2000;

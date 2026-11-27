@@ -170,7 +170,7 @@ In the languages PullSo parses (see [How it works](#how-it-works)):
 ## How it works
 
 1. **Fetch.** PullSo reads the pull request and its diff from the GitHub API. For very large pull requests, it uses `git`.
-2. **Analyze.** Code, not the AI, splits the diff into changes, classifies the files, and finds moved code, tests and risks. In TypeScript, JavaScript (with React), Svelte, Vue, Python, PHP, Go, Rust, Java, C#, Ruby, C, C++, PowerShell, CSS, JSON and shell scripts, it parses both versions of each changed file. So it knows which function, class or rule each change is in, and which changes use what other changes define.
+2. **Analyze.** Code, not the AI, splits the diff into changes, classifies the files, and finds moved code, tests and risks. In TypeScript, JavaScript (with React), Svelte, Vue, Python, PHP, Go, Rust, Java, C#, Ruby, C, C++, PowerShell, CSS, JSON, YAML, TOML, Terraform and shell scripts, it parses both versions of each changed file. So it knows which function, class or rule each change is in, and which changes use what other changes define.
 3. **Group.** Code groups the changes into chapters: files that define and use each other go together, and the rest by folder. Risky chapters come first and tests sit next to their code.
 4. **Narrate.** Claude names and explains each chapter through the plugin's tools. It never decides what is in the pull request.
 5. **Check.** PullSo checks every citation, quote and piece of code against the diff. It sends rejected text back to Claude with the problems to fix.
@@ -185,7 +185,7 @@ PullSo only reads from GitHub: it never posts anything. It keeps your tours, mar
 ## Not yet
 
 - A standalone command-line tool that uses an Anthropic API key.
-- Parsing more languages. Kotlin, Swift, YAML, TOML, Terraform, SCSS and SQL are still read line by line, with regular expressions.
+- Parsing more languages. Kotlin, Swift, SCSS and SQL are still read line by line, with regular expressions.
 
 ## License
 

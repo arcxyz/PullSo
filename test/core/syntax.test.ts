@@ -9,7 +9,7 @@ import { diffOf, fakePr } from '../helpers.ts';
 
 let engine: SyntaxEngine;
 beforeAll(async () => {
-  engine = await syntaxEngine(grammarsFor(['typescript', 'tsx', 'javascript', 'svelte', 'vue', 'python', 'php', 'css', 'json', 'bash', 'go', 'rust', 'java', 'csharp', 'ruby', 'cpp', 'powershell'] satisfies SyntaxLanguage[]));
+  engine = await syntaxEngine(grammarsFor(['typescript', 'tsx', 'javascript', 'svelte', 'vue', 'python', 'php', 'css', 'json', 'yaml', 'toml', 'hcl', 'bash', 'go', 'rust', 'java', 'csharp', 'ruby', 'cpp', 'powershell'] satisfies SyntaxLanguage[]));
 });
 
 type Tree = Record<string, string>;
@@ -45,6 +45,12 @@ describe('syntax languages', () => {
     expect(syntaxLanguageOf('src/User.php')).toBe('php');
     expect(syntaxLanguageOf('web/site.css')).toBe('css');
     expect(syntaxLanguageOf('package.json')).toBe('json');
+    expect(syntaxLanguageOf('.github/workflows/ci.yml')).toBe('yaml');
+    expect(syntaxLanguageOf('charts/web/values.yaml')).toBe('yaml');
+    expect(syntaxLanguageOf('Cargo.toml')).toBe('toml');
+    expect(syntaxLanguageOf('infra/main.tf')).toBe('hcl');
+    expect(syntaxLanguageOf('infra/prod.tfvars')).toBe('hcl');
+    expect(syntaxLanguageOf('terragrunt.hcl')).toBe('hcl');
     expect(syntaxLanguageOf('install.sh')).toBe('bash');
     expect(syntaxLanguageOf('bin/release', '#!/usr/bin/env bash')).toBe('bash');
     expect(syntaxLanguageOf('dist/app.min.js')).toBeUndefined();
@@ -762,6 +768,78 @@ describe('PowerShell', () => {
     expect(symbolNamed(prepared, 'Write-Receipt')).toMatchObject({ change: 'body', exported: false });
     expect(usesOf(prepared, total)).toEqual([expect.objectContaining({ kinds: ['call'] })]);
     expect(usesOf(prepared, total)[0]!.doubtful).toBeUndefined();
+  });
+});
+
+describe('YAML', () => {
+  it('names keys by their path, and each Kubernetes object by its kind and name', () => {
+    const base = 'kind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: 2\n---\nkind: Service\nmetadata:\n  name: web\nspec:\n  port: 80\n';
+    const head = 'kind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: 3\n---\nkind: Service\nmetadata:\n  name: web\nspec:\n  port: 8080\n';
+    const prepared = tourOf({ 'deploy/web.yaml': base }, { 'deploy/web.yaml': head });
+    expect(prepared.tour.symbols!.map((s) => `${s.kind} ${s.qname}:${s.change}`)).toEqual(['key Deployment/web spec.replicas:body', 'key Service/web spec.port:body']);
+  });
+
+  it('reads a Helm template line by line, and a template inside a block of text as YAML', () => {
+    const template = (n: number) => `{{- if .Values.enabled }}\napiVersion: v1\nkind: ConfigMap\ndata:\n  size: "${n}"\n{{- end }}\n`;
+    const values = (n: number) => `size: ${n}\nnotes: |\n  {{ .Release.Name }} is ready\n`;
+    const prepared = tourOf({ 'chart/templates/config.yaml': template(1), 'chart/values.yaml': values(1) }, { 'chart/templates/config.yaml': template(2), 'chart/values.yaml': values(2) });
+    const file = (path: string) => prepared.tour.files.find((f) => f.path === path)!;
+    expect(file('chart/templates/config.yaml').syntax).toBeUndefined();
+    expect(file('chart/values.yaml').syntax).toBe('yaml');
+    expect(prepared.tour.symbols!.map((s) => s.qname)).toEqual(['size']);
+    expect(prepared.tour.hunks.some((h) => h.uncertain)).toBe(false);
+  });
+});
+
+describe('TOML', () => {
+  it('reads tables and the keys in them', () => {
+    const base = 'name = "shop"\n\n[package]\nversion = "1.0.0"\nedition = "2021"\n\n[dependencies]\nserde = "1"\n';
+    const head = 'name = "shop"\n\n[package]\nversion = "1.1.0"\nedition = "2021"\n\n[dependencies]\nserde = "1"\ntokio = { version = "1", features = ["full"] }\n';
+    const prepared = tourOf({ 'Cargo.toml': base }, { 'Cargo.toml': head });
+    expect(prepared.tour.symbols!.map((s) => `${s.qname}:${s.change}`)).toEqual(['package.version:body', 'dependencies.tokio:added']);
+  });
+});
+
+describe('Terraform', () => {
+  const base = {
+    'main.tf': 'module "storage" {\n  source = "./modules/storage"\n}\n',
+    'variables.tf': 'variable "bucket_name" {\n  type = string\n}\n',
+    'outputs.tf': 'output "name" {\n  value = var.bucket_name\n}\n',
+    'modules/storage/main.tf': 'resource "aws_s3_bucket" "this" {\n  bucket = "logs"\n}\n',
+    'modules/storage/outputs.tf': 'output "id" {\n  value = aws_s3_bucket.this.id\n}\n',
+  };
+  const head = {
+    'main.tf': 'module "storage" {\n  source      = "./modules/storage"\n  bucket_name = var.bucket_name\n}\n',
+    'variables.tf': 'variable "bucket_name" {\n  type    = string\n  default = "logs"\n}\n',
+    'outputs.tf': 'output "name" {\n  value = var.bucket_name\n}\n\noutput "arn" {\n  value = module.storage.arn\n}\n',
+    'modules/storage/main.tf': 'resource "aws_s3_bucket" "this" {\n  bucket = var.bucket_name\n}\n',
+    'modules/storage/variables.tf': 'variable "bucket_name" {\n  type = string\n}\n',
+    'modules/storage/outputs.tf': 'output "id" {\n  value = aws_s3_bucket.this.id\n}\n\noutput "arn" {\n  value = aws_s3_bucket.this.arn\n}\n',
+  };
+
+  it('reads variables, outputs, modules and resources', () => {
+    const prepared = tourOf(base, head);
+    const where = (s: TourSymbol) => prepared.tour.files.find((f) => f.id === s.fileId)!.path;
+    expect(prepared.tour.symbols!.map((s) => `${s.kind} ${s.qname} ${where(s)}:${s.change}`).sort()).toEqual([
+      'module module.storage main.tf:body',
+      'output output.arn modules/storage/outputs.tf:added',
+      'output output.arn outputs.tf:added',
+      'resource aws_s3_bucket.this modules/storage/main.tf:body',
+      'variable var.bucket_name modules/storage/variables.tf:added',
+      'variable var.bucket_name variables.tf:body',
+    ]);
+  });
+
+  it('links names within a folder, and through a module to the folder its source names', () => {
+    const prepared = tourOf(base, head);
+    const named = (qname: string, path: string) => prepared.tour.symbols!.find((s) => s.qname === qname && prepared.tour.files.find((f) => f.id === s.fileId)!.path === path)!;
+    const usedFrom = (symbol: TourSymbol) => usesOf(prepared, symbol).map((u) => `${prepared.tour.files.find((f) => f.id === prepared.tour.hunks.find((h) => h.id === u.hunkId)!.fileId)!.path}${u.doubtful ? ' doubtful' : ''}`).sort();
+    // The module's argument sets the child's variable; its value reads the root's own.
+    expect(usedFrom(named('var.bucket_name', 'variables.tf'))).toEqual(['main.tf']);
+    expect(usedFrom(named('var.bucket_name', 'modules/storage/variables.tf'))).toEqual(['main.tf', 'modules/storage/main.tf']);
+    // module.storage.arn reads the child's output.
+    expect(usedFrom(named('output.arn', 'modules/storage/outputs.tf'))).toEqual(['outputs.tf']);
+    expect(usedFrom(named('output.arn', 'outputs.tf'))).toEqual([]);
   });
 });
 

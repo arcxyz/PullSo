@@ -43,6 +43,8 @@ const FAMILY: Record<SymbolKind, string> = {
   props: 'props',
   rule: 'rule',
   key: 'key',
+  resource: 'resource',
+  output: 'output',
 };
 
 export const definitionKey = (def: Definition) => `${FAMILY[def.kind]}\0${def.qname}`;

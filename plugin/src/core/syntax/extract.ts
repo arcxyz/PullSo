@@ -87,7 +87,7 @@ export function finish(text: string, raws: Raw[], comments: Array<[number, numbe
       qname: raw.qname,
       ...(raw.parent !== undefined ? { parent: raw.parent } : {}),
       start: raw.docStartRow + 1,
-      // A node that takes the line break with it (a `#define`) ends on the line before.
+      // A node that takes the line break with it (a `#define`, a TOML table) ends on the line before.
       end: outer.endPosition.column === 0 && outer.endPosition.row > startRow ? outer.endPosition.row : outer.endPosition.row + 1,
       declStart: startRow + 1,
       nameLine: raw.nameNode.startPosition.row + 1,
@@ -946,6 +946,116 @@ export function extractJson(engine: SyntaxEngine, text: string): FileSyntax {
   }
 }
 
+// --- YAML --------------------------------------------------------------------------------------
+
+const YAML_SCALARS = new Set(['plain_scalar', 'double_quote_scalar', 'single_quote_scalar']);
+const YAML_PAIRS = new Set(['block_mapping_pair', 'flow_pair']);
+
+/** The text of a scalar, without its quotes; undefined for anything else (an alias, a list, a mapping). */
+function yamlScalar(node: Node | null | undefined): string | undefined {
+  const scalar = node && (YAML_SCALARS.has(node.type) ? node : node.namedChildren.find((c) => YAML_SCALARS.has(c.type)));
+  if (!scalar) return undefined;
+  if (scalar.type === 'plain_scalar') return scalar.text;
+  const inner = scalar.text.slice(1, -1);
+  return scalar.type === 'single_quote_scalar' ? inner.replaceAll("''", "'") : inner;
+}
+
+/** The mapping a node holds, past its anchor or tag. */
+const yamlMapping = (node: Node | null | undefined) => node?.namedChildren.find((c) => c.type === 'block_mapping' || c.type === 'flow_mapping');
+
+const yamlValue = (mapping: Node, key: string) => mapping.namedChildren.find((p) => YAML_PAIRS.has(p.type) && yamlScalar(p.childForFieldName('key')) === key)?.childForFieldName('value');
+
+/** "Deployment/web" for a Kubernetes object: what a reviewer calls one document of many. */
+function yamlLabel(mapping: Node): string | undefined {
+  const kind = yamlScalar(yamlValue(mapping, 'kind'));
+  const metadata = yamlMapping(yamlValue(mapping, 'metadata'));
+  const name = metadata && yamlScalar(yamlValue(metadata, 'name'));
+  return kind && name ? `${kind}/${name}` : undefined;
+}
+
+/**
+ * Each key down to JSON_DEPTH levels, named by its path. In a file of several documents, each
+ * path starts with its document: "Deployment/web spec.replicas", or "#2 spec.replicas".
+ */
+export function extractYaml(engine: SyntaxEngine, text: string): FileSyntax {
+  const tree = engine.parse('yaml', text);
+  try {
+    const root = tree.rootNode;
+    const comments = commentSpans(engine, 'yaml', root, '(comment) @c');
+    const isComment = (n: Node) => n.type === 'comment';
+    const raws: Raw[] = [];
+    const visit = (mapping: Node, parent: number | undefined, prefix: string, depth: number) => {
+      for (const pair of mapping.namedChildren) {
+        if (!YAML_PAIRS.has(pair.type) || raws.length >= JSON_MAX_KEYS) continue;
+        const key = pair.childForFieldName('key');
+        const name = yamlScalar(key);
+        if (!key || name === undefined) continue;
+        const qname = parent === undefined ? `${prefix}${name}` : `${raws[parent]!.qname}.${name}`;
+        const doc = docStart(pair, isComment);
+        raws.push({ kind: 'key', name, qname, ...(parent !== undefined ? { parent } : {}), outer: pair, docStartIndex: doc.startIndex, docStartRow: doc.startPosition.row, nameNode: key, exported: false, signature: qname });
+        // A mapping on its key's own line is that key's value, read as one line.
+        const inner = yamlMapping(pair.childForFieldName('value'));
+        if (inner && depth + 1 < JSON_DEPTH && inner.endPosition.row > key.startPosition.row) visit(inner, raws.length - 1, prefix, depth + 1);
+      }
+    };
+    const documents = root.namedChildren
+      .filter((n) => n.type === 'document')
+      .flatMap((d) => yamlMapping(d.namedChildren.find((c) => c.type === 'block_node' || c.type === 'flow_node')) ?? []);
+    documents.forEach((mapping, i) => visit(mapping, undefined, documents.length > 1 ? `${yamlLabel(mapping) ?? `#${i + 1}`} ` : '', 0));
+    return { language: 'yaml', definitions: finish(text, raws, comments), imports: [], uses: [], errors: errorLines(root) };
+  } finally {
+    tree.delete();
+  }
+}
+
+// --- TOML --------------------------------------------------------------------------------------
+
+const TOML_KEYS = new Set(['bare_key', 'quoted_key', 'dotted_key']);
+
+/** A key as written, "tool.ruff", without the quotes around its parts. */
+const tomlKey = (node: Node): string => (node.type === 'dotted_key' ? node.namedChildren.map(tomlKey).join('.') : node.type === 'quoted_key' ? node.text.slice(1, -1) : node.text);
+
+/** Each table (`[package]`, `[[bin]]`) and the keys in it, down to JSON_DEPTH levels, named by their path. */
+export function extractToml(engine: SyntaxEngine, text: string): FileSyntax {
+  const tree = engine.parse('toml', text);
+  try {
+    const root = tree.rootNode;
+    const comments = commentSpans(engine, 'toml', root, '(comment) @c');
+    const isComment = (n: Node) => n.type === 'comment';
+    const raws: Raw[] = [];
+    const push = (raw: Omit<Raw, 'docStartIndex' | 'docStartRow' | 'kind' | 'exported'>) => {
+      const doc = docStart(raw.outer, isComment);
+      raws.push({ ...raw, kind: 'key', exported: false, docStartIndex: doc.startIndex, docStartRow: doc.startPosition.row });
+      return raws.length - 1;
+    };
+    const pairs = (container: Node, parent: number | undefined, depth: number) => {
+      for (const pair of container.namedChildren) {
+        if (pair.type !== 'pair' || raws.length >= JSON_MAX_KEYS) continue;
+        const key = pair.namedChildren.find((c) => TOML_KEYS.has(c.type));
+        if (!key) continue;
+        const qname = parent === undefined ? tomlKey(key) : `${raws[parent]!.qname}.${tomlKey(key)}`;
+        const index = push({ name: tomlKey(key), qname, ...(parent !== undefined ? { parent } : {}), outer: pair, nameNode: key, signature: qname });
+        // An inline table on one line (as TOML 1.0 wants them) is that key's value, read as one line.
+        const value = pair.lastNamedChild;
+        if (value?.type === 'inline_table' && depth + 1 < JSON_DEPTH && value.endPosition.row > key.startPosition.row) pairs(value, index, depth + 1);
+      }
+    };
+    // Keys before the first table belong to none.
+    pairs(root, undefined, 0);
+    for (const table of root.namedChildren) {
+      if (table.type !== 'table' && table.type !== 'table_array_element') continue;
+      const key = table.namedChildren.find((c) => TOML_KEYS.has(c.type));
+      if (!key) continue;
+      const name = tomlKey(key);
+      const index = push({ name, qname: name, outer: table, nameNode: key, signature: table.type === 'table' ? `[${name}]` : `[[${name}]]` });
+      pairs(table, index, 1);
+    }
+    return { language: 'toml', definitions: finish(text, raws, comments), imports: [], uses: [], errors: errorLines(root) };
+  } finally {
+    tree.delete();
+  }
+}
+
 // --- Bash --------------------------------------------------------------------------------------
 
 /** Functions and top-level variables of a shell script, and the functions and variables it uses. */
@@ -982,6 +1092,161 @@ export function extractBash(engine: SyntaxEngine, text: string, useLines: LineRa
       }
     }
     return { language: 'bash', definitions: finish(text, raws, comments), imports: [], uses: dedupe(uses), errors: errorLines(root) };
+  } finally {
+    tree.delete();
+  }
+}
+
+// --- HCL and Terraform -------------------------------------------------------------------------
+
+/** First words of references that name no definition: loop values, the module's path, the resource itself. */
+const HCL_BUILTIN = new Set(['each', 'count', 'path', 'self', 'terraform']);
+/** Arguments of a `module` block that set none of the module's variables. */
+const MODULE_META = new Set(['source', 'version', 'count', 'for_each', 'providers', 'depends_on']);
+
+const hclLabel = (node: Node) => (node.type === 'string_lit' ? node.namedChildren.filter((c) => c.type === 'template_literal').map((c) => c.text).join('') : node.text);
+
+/** A block's type, labels, body and opening brace. */
+function hclBlock(block: Node) {
+  const [type, ...rest] = block.namedChildren;
+  return {
+    type: type?.text ?? '',
+    labels: rest.filter((c) => c.type === 'string_lit' || c.type === 'identifier'),
+    body: rest.find((c) => c.type === 'body'),
+    open: rest.find((c) => c.type === 'block_start'),
+  };
+}
+
+/** The words of a reference, `aws_vpc.main.id`, from its first one on. */
+function hclReference(variable: Node): string[] {
+  const parts = [variable.text];
+  for (let next = variable.nextNamedSibling; next?.type === 'get_attr'; next = next.nextNamedSibling) {
+    const name = next.namedChildren.find((c) => c.type === 'identifier');
+    if (!name) break;
+    parts.push(name.text);
+  }
+  return parts;
+}
+
+const onLines = (node: Node, lines: LineRanges) => lines.some(([a, b]) => node.startPosition.row + 1 >= a && node.startPosition.row + 1 <= b);
+
+/**
+ * A Terraform file (`.tf`): the blocks of its module, named the way the module's code refers to
+ * them (`var.region`, `local.tags`, `aws_vpc.main`, `data.aws_ami.ubuntu`, `module.vpc`,
+ * `output.vpc_id`), each module's local `source` as an import, and the references on the lines
+ * asked for. Any other HCL file (`.hcl`, `.tfvars`): blocks and arguments as keys, three levels
+ * deep; a `.tfvars` argument sets the variable of the same name.
+ */
+export function extractHcl(engine: SyntaxEngine, path: string, text: string, useLines: UseLines): FileSyntax {
+  const tree = engine.parse('hcl', text);
+  try {
+    const root = tree.rootNode;
+    const terraform = /\.tf$/i.test(path);
+    const comments = commentSpans(engine, 'hcl', root, '(comment) @c');
+    const isComment = (n: Node) => n.type === 'comment';
+    const raws: Raw[] = [];
+    const imports: ImportBinding[] = [];
+    const modules: Array<{ name: string; body: Node }> = [];
+    const push = (raw: Omit<Raw, 'docStartIndex' | 'docStartRow'>) => {
+      let doc = docStart(raw.outer, isComment);
+      // The comment above the file's first block sits before the body that holds the block.
+      const body = raw.outer.parent;
+      if (doc.previousSibling === null && body?.type === 'body' && body.parent?.type === 'config_file') {
+        const lead = docStart(body, isComment);
+        if (lead !== body) doc = lead;
+      }
+      raws.push({ ...raw, docStartIndex: doc.startIndex, docStartRow: doc.startPosition.row });
+      return raws.length - 1;
+    };
+    const header = (block: Node, open: Node | undefined) => squeeze(sliceWithout(text, block.startIndex, open?.startIndex ?? block.endIndex, comments));
+    const top = root.namedChildren.find((c) => c.type === 'body');
+
+    const keys = (body: Node | undefined, parent: number | undefined, depth: number) => {
+      for (const node of body?.namedChildren ?? []) {
+        if (raws.length >= JSON_MAX_KEYS) return;
+        const qualify = (name: string) => (parent === undefined ? name : `${raws[parent]!.qname}.${name}`);
+        if (node.type === 'attribute') {
+          const nameNode = node.firstNamedChild!;
+          push({ kind: 'key', name: nameNode.text, qname: qualify(nameNode.text), ...(parent !== undefined ? { parent } : {}), outer: node, nameNode, exported: false, signature: qualify(nameNode.text) });
+        } else if (node.type === 'block') {
+          const { type, labels, body: inner, open } = hclBlock(node);
+          const name = [type, ...labels.map(hclLabel)].join('.');
+          const index = push({ kind: 'key', name, qname: qualify(name), ...(parent !== undefined ? { parent } : {}), outer: node, nameNode: labels.at(-1) ?? node.firstNamedChild!, exported: false, signature: header(node, open) });
+          if (depth + 1 < JSON_DEPTH) keys(inner, index, depth + 1);
+        }
+      }
+    };
+
+    if (!terraform) keys(top, undefined, 0);
+    else {
+      for (const node of top?.namedChildren ?? []) {
+        if (node.type === 'attribute') {
+          const nameNode = node.firstNamedChild!;
+          push({ kind: 'key', name: nameNode.text, qname: nameNode.text, outer: node, nameNode, exported: false, signature: nameNode.text });
+          continue;
+        }
+        if (node.type !== 'block') continue;
+        const { type, labels, body, open } = hclBlock(node);
+        const [first, second] = labels.map(hclLabel);
+        const nameNode = labels.at(-1) ?? node.firstNamedChild!;
+        const block = (kind: SymbolKind, name: string, exported = false, signature = header(node, open)) => push({ kind, name, qname: name, outer: node, nameNode, exported, signature });
+        if (type === 'locals') {
+          for (const attribute of body?.namedChildren ?? []) {
+            if (attribute.type !== 'attribute') continue;
+            const name = `local.${attribute.firstNamedChild!.text}`;
+            push({ kind: 'variable', name, qname: name, outer: attribute, nameNode: attribute.firstNamedChild!, exported: false, signature: name });
+          }
+        } else if (type === 'variable' && first) {
+          // A variable's type is part of what the module asks for.
+          const typed = body?.namedChildren.find((c) => c.type === 'attribute' && c.firstNamedChild?.text === 'type');
+          block('variable', `var.${first}`, true, typed ? `${header(node, open)} { ${squeeze(typed.text)} }` : header(node, open));
+        } else if (type === 'output' && first) block('output', `output.${first}`, true);
+        else if (type === 'module' && first) {
+          block('module', `module.${first}`);
+          if (body) modules.push({ name: `module.${first}`, body });
+          const source = body?.namedChildren.find((c) => c.type === 'attribute' && c.firstNamedChild?.text === 'source');
+          const literal = source?.lastNamedChild?.descendantsOfType('string_lit')[0];
+          const value = literal && hclLabel(literal);
+          if (value && /^\.\.?\//.test(value)) imports.push({ local: `module.${first}`, imported: '*', source: value, line: node.startPosition.row + 1, end: node.endPosition.row + 1 });
+        } else if (type === 'resource' && first && second) block('resource', `${first}.${second}`);
+        else if ((type === 'data' || type === 'ephemeral') && first && second) block('resource', `${type}.${first}.${second}`);
+        // `provider`, `terraform`, `moved`, `import` and the like: settings, not code.
+        else block('key', [type, ...labels.map(hclLabel)].join('.'));
+      }
+    }
+
+    const definitions = finish(text, raws, comments);
+    const spans = linesFor(useLines, definitions);
+    // A module block is read whole, like a function: its arguments set the module's variables wherever the change is.
+    const lines = [...spans, ...definitions.filter((d) => d.kind === 'module' && spans.some(([a, b]) => a <= d.end && b >= d.start)).map((d): [number, number] => [d.start, d.end])];
+    const uses: Use[] = [];
+    if (lines.length && terraform) {
+      for (const { node } of capturesOn(engine, 'hcl', '(variable_expr (identifier) @n)', root, lines)) {
+        const [head, a, b] = hclReference(node.parent!);
+        if (!head || !a || HCL_BUILTIN.has(head)) continue;
+        const line = node.startPosition.row + 1;
+        if (head === 'var' || head === 'local') uses.push({ name: `${head}.${a}`, line, kind: 'reference' });
+        else if (head === 'module') {
+          uses.push({ name: `module.${a}`, line, kind: 'reference' });
+          // `module.vpc.vpc_id` reads an output of the module's own files.
+          if (b) uses.push({ name: `output.${b}`, line, kind: 'reference', owner: `module.${a}` });
+        } else if (head === 'data' || head === 'ephemeral') {
+          if (b) uses.push({ name: `${head}.${a}.${b}`, line, kind: 'reference' });
+        } else uses.push({ name: `${head}.${a}`, line, kind: 'reference' });
+      }
+      // Each argument of a `module` block sets the variable of that name in the module's files.
+      for (const { name, body } of modules) {
+        for (const attribute of body.namedChildren) {
+          const argument = attribute.type === 'attribute' ? attribute.firstNamedChild!.text : undefined;
+          if (argument && !MODULE_META.has(argument) && onLines(attribute, lines)) uses.push({ name: `var.${argument}`, line: attribute.startPosition.row + 1, kind: 'reference', owner: name });
+        }
+      }
+    } else if (lines.length && /\.tfvars$/i.test(path)) {
+      for (const attribute of top?.namedChildren ?? []) {
+        if (attribute.type === 'attribute' && onLines(attribute, lines)) uses.push({ name: `var.${attribute.firstNamedChild!.text}`, line: attribute.startPosition.row + 1, kind: 'reference' });
+      }
+    }
+    return { language: 'hcl', definitions, imports, uses: dedupe(uses), errors: errorLines(root) };
   } finally {
     tree.delete();
   }

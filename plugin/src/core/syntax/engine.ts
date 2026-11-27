@@ -24,9 +24,12 @@ export type Grammar =
   | 'powershell'
   | 'svelte'
   | 'html'
-  | 'json';
+  | 'json'
+  | 'yaml'
+  | 'toml'
+  | 'hcl';
 
-/** Where each grammar's `.wasm` file lives: VS Code's bundle, plus Svelte, HTML (for Vue) and JSON. */
+/** Where each grammar's `.wasm` file lives: VS Code's bundle, plus Svelte, HTML (for Vue), JSON, YAML, TOML and HCL. */
 const WASM: Record<Grammar, string> = {
   typescript: '@vscode/tree-sitter-wasm/wasm/tree-sitter-typescript.wasm',
   tsx: '@vscode/tree-sitter-wasm/wasm/tree-sitter-tsx.wasm',
@@ -45,6 +48,9 @@ const WASM: Record<Grammar, string> = {
   svelte: '@tree-sitter-grammars/tree-sitter-svelte/tree-sitter-svelte.wasm',
   html: 'tree-sitter-html/tree-sitter-html.wasm',
   json: 'tree-sitter-json/tree-sitter-json.wasm',
+  yaml: '@tree-sitter-grammars/tree-sitter-yaml/tree-sitter-yaml.wasm',
+  toml: '@tree-sitter-grammars/tree-sitter-toml/tree-sitter-toml.wasm',
+  hcl: '@tree-sitter-grammars/tree-sitter-hcl/tree-sitter-hcl.wasm',
 };
 
 const require = createRequire(import.meta.url);
