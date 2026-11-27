@@ -9,7 +9,7 @@ import { diffOf, fakePr } from '../helpers.ts';
 
 let engine: SyntaxEngine;
 beforeAll(async () => {
-  engine = await syntaxEngine(grammarsFor(['typescript', 'tsx', 'javascript', 'svelte', 'vue', 'python', 'php', 'css', 'json', 'bash'] satisfies SyntaxLanguage[]));
+  engine = await syntaxEngine(grammarsFor(['typescript', 'tsx', 'javascript', 'svelte', 'vue', 'python', 'php', 'css', 'json', 'bash', 'go', 'rust', 'java', 'csharp', 'ruby', 'cpp', 'powershell'] satisfies SyntaxLanguage[]));
 });
 
 type Tree = Record<string, string>;
@@ -48,7 +48,20 @@ describe('syntax languages', () => {
     expect(syntaxLanguageOf('install.sh')).toBe('bash');
     expect(syntaxLanguageOf('bin/release', '#!/usr/bin/env bash')).toBe('bash');
     expect(syntaxLanguageOf('dist/app.min.js')).toBeUndefined();
-    expect(syntaxLanguageOf('main.go')).toBeUndefined();
+    expect(syntaxLanguageOf('cmd/app/main.go')).toBe('go');
+    expect(syntaxLanguageOf('src/lib.rs')).toBe('rust');
+    expect(syntaxLanguageOf('src/main/java/App.java')).toBe('java');
+    expect(syntaxLanguageOf('src/Shop/Cart.cs')).toBe('csharp');
+    expect(syntaxLanguageOf('app/models/cart.rb')).toBe('ruby');
+    expect(syntaxLanguageOf('Rakefile')).toBe('ruby');
+    expect(syntaxLanguageOf('bin/console', '#!/usr/bin/env ruby')).toBe('ruby');
+    expect(syntaxLanguageOf('src/cart.cpp')).toBe('cpp');
+    expect(syntaxLanguageOf('include/cart.hpp')).toBe('cpp');
+    expect(syntaxLanguageOf('src/cart.h')).toBe('cpp');
+    expect(syntaxLanguageOf('scripts/Shop.psm1')).toBe('powershell');
+    expect(syntaxLanguageOf('tools/build', '#!/usr/bin/env pwsh')).toBe('powershell');
+    expect(syntaxLanguageOf('app/Main.kt')).toBeUndefined();
+    expect(syntaxLanguageOf('src/cart.c')).toBe('cpp');
   });
 });
 
@@ -444,6 +457,311 @@ describe('Bash', () => {
     const download = symbolNamed(prepared, 'download');
     expect(download).toMatchObject({ kind: 'function', change: 'body' });
     expect(usesOf(prepared, download).map((u) => u.kinds)).toEqual([['call']]);
+  });
+});
+
+/** Lines joined into a file. */
+const file = (...lines: string[]) => `${lines.join('\n')}\n`;
+
+describe('Go', () => {
+  const cart = (signature: string, body: string, add: string) =>
+    file(
+      'package shop',
+      '',
+      '// Item is one line of a cart.',
+      'type Item struct {',
+      '\tName  string',
+      '\tPrice int',
+      '}',
+      '',
+      '// Total sums the prices.',
+      `func Total(${signature}) int {`,
+      '\tsum := 0',
+      '\tfor _, item := range items {',
+      `\t\tsum += ${body}`,
+      '\t}',
+      '\treturn sum',
+      '}',
+      '',
+      'type Cart struct {',
+      '\titems []Item',
+      '}',
+      '',
+      'func (c *Cart) Add(item Item) {',
+      `\t${add}`,
+      '}',
+      '',
+      'func (c *Cart) total() int {',
+      '\treturn len(c.items)',
+      '}',
+    );
+  const main = (call: string) => file('package main', '', 'import (', '\t"fmt"', '', '\t"example.com/shop/internal/shop"', ')', '', 'func main() {', `\tfmt.Println(${call})`, '}');
+
+  it('reads functions, methods by receiver, struct fields and exported names, and follows package imports', () => {
+    const prepared = tourOf(
+      { 'internal/shop/cart.go': cart('items []Item', 'item.Price', 'c.items = append(c.items, item)'), 'cmd/app/main.go': main('"start"') },
+      { 'internal/shop/cart.go': cart('items []Item, discount int', 'item.Price - discount', 'c.items = append(c.items, item)\n\tc.total()'), 'cmd/app/main.go': main('shop.Total(nil, 0)') },
+    );
+    const total = symbolNamed(prepared, 'Total');
+    expect(total).toMatchObject({ kind: 'function', change: 'declaration', exported: true, before: 'func Total(items []Item) int', after: 'func Total(items []Item, discount int) int' });
+    expect(symbolNamed(prepared, 'Cart.Add')).toMatchObject({ kind: 'method', change: 'body', exported: true });
+    const main_ = prepared.tour.hunks.find((h) => h.path === 'cmd/app/main.go')!;
+    expect(usesOf(prepared, total)).toEqual([expect.objectContaining({ hunkId: main_.id, kinds: ['call'] })]);
+    expect(usesOf(prepared, total)[0]!.doubtful).toBeUndefined();
+  });
+
+  it('follows a call through the receiver, and to another file of the same package without an import', () => {
+    const helpers = (n: string) => file('package shop', '', 'func Discount(price int) int {', `\treturn price - ${n}`, '}');
+    const prepared = tourOf(
+      { 'shop/discount.go': helpers('1'), 'shop/cart.go': file('package shop', '', 'type Cart struct{ total int }', '', 'func (c *Cart) Count() int {', '\treturn 0', '}', '', 'func (c *Cart) Pay() int {', '\treturn c.total', '}') },
+      { 'shop/discount.go': helpers('2'), 'shop/cart.go': file('package shop', '', 'type Cart struct{ total int }', '', 'func (c *Cart) Count() int {', '\treturn 1', '}', '', 'func (c *Cart) Pay() int {', '\treturn Discount(c.total) + c.Count()', '}') },
+    );
+    const discount = symbolNamed(prepared, 'Discount');
+    expect(usesOf(prepared, discount)).toEqual([expect.objectContaining({ kinds: ['call'], by: symbolNamed(prepared, 'Cart.Pay').id })]);
+    expect(usesOf(prepared, discount)[0]!.doubtful).toBeUndefined();
+    expect(usesOf(prepared, symbolNamed(prepared, 'Cart.Count'))[0]).toMatchObject({ kinds: ['call'] });
+  });
+
+  it('does not take a parameter for a definition of the same name', () => {
+    const prepared = tourOf(
+      { 'shop/limit.go': file('package shop', '', 'var Limit = 10', '', 'func Check(Limit int) bool {', '\treturn true', '}') },
+      { 'shop/limit.go': file('package shop', '', 'var Limit = 20', '', 'func Check(Limit int) bool {', '\treturn Limit > 0', '}') },
+    );
+    expect(symbolNamed(prepared, 'Limit')).toMatchObject({ kind: 'variable', change: 'body' });
+    expect(prepared.tour.uses ?? []).toEqual([]);
+  });
+});
+
+describe('Rust', () => {
+  const cart = (signature: string, sum: string, check: string) =>
+    file(
+      '/// One line of a cart.',
+      '#[derive(Debug, Clone)]',
+      'pub struct Item {',
+      '    pub price: u32,',
+      '}',
+      '',
+      `pub fn total(${signature}) -> u32 {`,
+      '    items.iter().map(|item| item.price).sum()',
+      '}',
+      '',
+      'pub struct Cart {',
+      '    items: Vec<Item>,',
+      '}',
+      '',
+      'impl Cart {',
+      '    pub fn sum(&self) -> u32 {',
+      `        ${sum}`,
+      '    }',
+      '',
+      '    fn check(&self) -> bool {',
+      `        ${check}`,
+      '    }',
+      '}',
+    );
+  const checkout = (body: string) => file('use crate::cart::{total, Item};', '', 'pub fn pay(items: &[Item]) -> u32 {', `    ${body}`, '}');
+
+  it('reads items, impl blocks and pub, keeps attributes with their item, and follows use paths', () => {
+    const prepared = tourOf(
+      { 'src/lib.rs': 'pub mod cart;\npub mod checkout;\n', 'src/cart.rs': cart('items: &[Item]', 'total(&self.items)', 'true'), 'src/checkout.rs': checkout('0') },
+      { 'src/lib.rs': 'pub mod cart;\npub mod checkout;\n', 'src/cart.rs': cart('items: &[Item], discount: u32', 'total(&self.items, 0)', '!self.items.is_empty()'), 'src/checkout.rs': checkout('total(items, 0)') },
+    );
+    const total = symbolNamed(prepared, 'total');
+    expect(total).toMatchObject({ kind: 'function', change: 'declaration', exported: true, before: 'pub fn total(items: &[Item]) -> u32', after: 'pub fn total(items: &[Item], discount: u32) -> u32' });
+    expect(symbolNamed(prepared, 'Cart.sum')).toMatchObject({ kind: 'method', change: 'body', exported: true });
+    expect(symbolNamed(prepared, 'Cart.check')).toMatchObject({ kind: 'method', change: 'body', exported: false });
+    const checkoutHunk = prepared.tour.hunks.find((h) => h.path === 'src/checkout.rs')!;
+    const use = usesOf(prepared, total).find((u) => u.hunkId === checkoutHunk.id);
+    expect(use).toMatchObject({ kinds: ['call'] });
+    expect(use!.doubtful).toBeUndefined();
+    // Cart.sum calls total in the same file.
+    expect(prepared.tour.uses).toContainEqual(expect.objectContaining({ symbol: total.id, by: symbolNamed(prepared, 'Cart.sum').id }));
+  });
+
+  it('follows self. to a method of the impl', () => {
+    const shop = (len: string, total: string) => file('pub struct Cart {', '    items: Vec<u32>,', '}', '', 'impl Cart {', '    fn count(&self) -> usize {', `        ${len}`, '    }', '', '    pub fn total(&self) -> usize {', `        ${total}`, '    }', '}');
+    const prepared = tourOf({ 'src/shop.rs': shop('self.items.len()', '0') }, { 'src/shop.rs': shop('self.items.len() + 1', 'self.count()') });
+    expect(usesOf(prepared, symbolNamed(prepared, 'Cart.count'))).toEqual([expect.objectContaining({ kinds: ['call'], by: symbolNamed(prepared, 'Cart.total').id })]);
+  });
+});
+
+describe('Java', () => {
+  const prices = (rounding: string) =>
+    file('package com.acme.shop;', '', '/** Price helpers. */', 'public final class Prices {', '    public static int round(int cents) {', `        return ${rounding};`, '    }', '', '    static int tax(int cents) {', `        return cents / 5 + ${rounding.length};`, '    }', '}');
+  const controller = (body: string) =>
+    file('package com.acme.web;', '', 'import com.acme.shop.Prices;', '', 'public class CheckoutController {', '    public int pay(int cents) {', `        ${body}`, '    }', '}');
+
+  it('reads classes and members with their visibility, and follows imports and the package', () => {
+    const prepared = tourOf(
+      {
+        'src/main/java/com/acme/shop/Prices.java': prices('cents'),
+        'src/main/java/com/acme/shop/Cart.java': file('package com.acme.shop;', '', 'public class Cart {', '    public int total(int cents) {', '        return cents;', '    }', '}'),
+        'src/main/java/com/acme/web/CheckoutController.java': controller('return cents;'),
+      },
+      {
+        'src/main/java/com/acme/shop/Prices.java': prices('Math.round(cents / 100f) * 100'),
+        'src/main/java/com/acme/shop/Cart.java': file('package com.acme.shop;', '', 'public class Cart {', '    public int total(int cents) {', '        return Prices.round(cents);', '    }', '}'),
+        'src/main/java/com/acme/web/CheckoutController.java': controller('return Prices.round(cents);'),
+      },
+    );
+    const round = symbolNamed(prepared, 'Prices.round');
+    expect(round).toMatchObject({ kind: 'method', change: 'body', exported: true });
+    expect(symbolNamed(prepared, 'Prices.tax')).toMatchObject({ kind: 'method', exported: false });
+    const paths = usesOf(prepared, round).map((u) => prepared.tour.hunks.find((h) => h.id === u.hunkId)!.path).sort();
+    expect(paths).toEqual(['src/main/java/com/acme/shop/Cart.java', 'src/main/java/com/acme/web/CheckoutController.java']);
+    for (const use of usesOf(prepared, round)) expect(use.doubtful).toBeUndefined();
+  });
+
+  it('takes a bare name inside a class for its member, unless a local hides it', () => {
+    const cart = (count: string, total: string, twice: string) =>
+      file('package shop;', '', 'class Cart {', '    int itemCount() {', `        return ${count};`, '    }', '', '    int total() {', '        int itemCount = 2;', `        return ${total};`, '    }', '', '    int twice() {', `        return ${twice};`, '    }', '}');
+    const box = (body: string) => file('package shop;', '', 'class Box extends Cart {', '    int size() {', `        return ${body};`, '    }', '}');
+    const prepared = tourOf({ 'Cart.java': cart('1', 'itemCount', '0'), 'Box.java': box('0') }, { 'Cart.java': cart('2', 'itemCount + 1', 'itemCount() * 2'), 'Box.java': box('itemCount()') });
+    const count = symbolNamed(prepared, 'Cart.itemCount');
+    // `itemCount` in total() is its local. What a class inherits is not followed: the call in the subclass is a match by name.
+    expect(usesOf(prepared, count).map((u) => [u.by, u.doubtful])).toEqual([
+      [symbolNamed(prepared, 'Box.size').id, true],
+      [symbolNamed(prepared, 'Cart.twice').id, undefined],
+    ]);
+  });
+});
+
+describe('C#', () => {
+  const cart = (add: string, round: string) =>
+    file(
+      'namespace Acme.Shop;',
+      '',
+      'public class Cart',
+      '{',
+      '    private readonly List<decimal> prices = new();',
+      '',
+      `    public void Add(${add})`,
+      '    {',
+      '        prices.Add(price);',
+      '    }',
+      '',
+      `    internal static decimal Round(decimal value) => ${round};`,
+      '}',
+    );
+  const controller = (body: string) => file('using Acme.Shop;', '', 'namespace Acme.Web;', '', 'public class CheckoutController', '{', `    public decimal Pay(decimal amount) => ${body};`, '}');
+
+  it('reads members with their visibility, and follows using directives', () => {
+    const prepared = tourOf(
+      { 'src/Shop/Cart.cs': cart('decimal price', 'value'), 'src/Web/CheckoutController.cs': controller('amount') },
+      { 'src/Shop/Cart.cs': cart('decimal price, int quantity', 'Math.Round(value, 2)'), 'src/Web/CheckoutController.cs': controller('Cart.Round(amount)') },
+    );
+    expect(symbolNamed(prepared, 'Cart.Add')).toMatchObject({ kind: 'method', change: 'declaration', exported: true, before: 'public void Add(decimal price)', after: 'public void Add(decimal price, int quantity)' });
+    const round = symbolNamed(prepared, 'Cart.Round');
+    expect(round).toMatchObject({ kind: 'method', change: 'body', exported: false });
+    expect(usesOf(prepared, round)).toEqual([expect.objectContaining({ kinds: ['call'] })]);
+    expect(usesOf(prepared, round)[0]!.doubtful).toBeUndefined();
+  });
+
+  it('reads records and properties, and follows a type to another namespace', () => {
+    const item = (parameters: string, price: string) => file('namespace Acme.Shop.Items', '{', `    public record Item(${parameters})`, '    {', `        public decimal Price { get; init; } = ${price};`, '    }', '}');
+    const page = (body: string) => file('using Acme.Shop.Items;', '', 'namespace Acme.Web', '{', '    public class Page', '    {', `        public object Show() => ${body};`, '    }', '}');
+    const prepared = tourOf({ 'Items/Item.cs': item('string Name', '0'), 'Web/Page.cs': page('null') }, { 'Items/Item.cs': item('string Name, int Stock', '1'), 'Web/Page.cs': page('new Item("a", 1)') });
+    const record = symbolNamed(prepared, 'Item');
+    expect(record).toMatchObject({ kind: 'class', change: 'declaration', after: 'public record Item(string Name, int Stock)' });
+    expect(symbolNamed(prepared, 'Item.Price')).toMatchObject({ kind: 'field', change: 'body' });
+    expect(usesOf(prepared, record)).toEqual([expect.objectContaining({ kinds: ['call'] })]);
+    expect(usesOf(prepared, record)[0]!.doubtful).toBeUndefined();
+  });
+});
+
+describe('Ruby', () => {
+  const cart = (total: string, log: string) =>
+    file('class Cart', '  attr_reader :items', '', '  def initialize', '    @items = []', '  end', '', `  def total${total}`, '    items.sum(&:price)', '  end', '', '  private', '', '  def log(message)', `    ${log}`, '  end', 'end');
+  const pricing = (n: string) => file('module Pricing', '  def self.round(value)', `    value.round(${n})`, '  end', 'end');
+  const checkout = (body: string) => file("require_relative '../models/pricing'", '', 'class Checkout', '  def call(amount)', `    ${body}`, '  end', 'end');
+
+  it('reads classes, methods and private, and follows constants to their module', () => {
+    const prepared = tourOf(
+      { 'app/models/cart.rb': cart('', 'puts message'), 'app/models/pricing.rb': pricing('2'), 'app/services/checkout.rb': checkout('amount') },
+      { 'app/models/cart.rb': cart('(discount = 0)', 'warn message'), 'app/models/pricing.rb': pricing('0'), 'app/services/checkout.rb': checkout('Pricing.round(amount)') },
+    );
+    expect(symbolNamed(prepared, 'Cart.total')).toMatchObject({ kind: 'method', change: 'declaration', exported: true, before: 'def total', after: 'def total(discount = 0)' });
+    expect(symbolNamed(prepared, 'Cart.log')).toMatchObject({ kind: 'method', change: 'body', exported: false });
+    const round = symbolNamed(prepared, 'Pricing.round');
+    expect(usesOf(prepared, round)).toEqual([expect.objectContaining({ kinds: ['call'] })]);
+    expect(usesOf(prepared, round)[0]!.doubtful).toBeUndefined();
+  });
+
+  it('takes a bare name for a method of the class, unless it is a local variable', () => {
+    const shop = (count: string, body: string[]) => file('class Shop', '  def count', `    ${count}`, '  end', '', '  def report', ...body.map((l) => `    ${l}`), '  end', 'end');
+    const local = tourOf({ 'shop.rb': shop('1', ['count = 2', 'count']) }, { 'shop.rb': shop('3', ['count = 2', 'count']) });
+    expect(local.tour.uses ?? []).toEqual([]);
+    const call = tourOf({ 'shop.rb': shop('1', ['0']) }, { 'shop.rb': shop('3', ['count + 1']) });
+    expect(usesOf(call, symbolNamed(call, 'Shop.count'))).toEqual([expect.objectContaining({ kinds: ['call'] })]);
+  });
+});
+
+describe('C++', () => {
+  const header = (signature: string) =>
+    file('#pragma once', '#include <vector>', '', 'namespace shop {', '', 'int round_price(int cents);', '', 'class Cart {', ' public:', `  int total(${signature}) const;`, '', ' private:', '  int count() const;', '  std::vector<int> prices_;', '};', '', '}  // namespace shop');
+  const source = (signature: string, body: string) =>
+    file('#include "cart.h"', '', 'namespace shop {', '', 'int round_price(int cents) {', `  return ${body};`, '}', '', `int Cart::total(${signature}) const {`, '  int sum = 0;', '  for (int price : prices_) sum += round_price(price);', '  return sum;', '}', '', '}  // namespace shop');
+  const main = (body: string) => file('#include "cart.h"', '', 'int main() {', `  return ${body};`, '}');
+
+  it('reads declarations in headers and definitions out of line, with access, and follows includes', () => {
+    const prepared = tourOf(
+      { 'src/cart.h': header(''), 'src/cart.cpp': source('', 'cents'), 'src/main.cpp': main('0') },
+      { 'src/cart.h': header('int discount'), 'src/cart.cpp': source('int discount', 'cents / 100 * 100'), 'src/main.cpp': main('shop::round_price(5)') },
+    );
+    const totals = prepared.tour.symbols!.filter((s) => s.qname.endsWith('Cart.total'));
+    expect(totals.map((s) => [s.kind, s.change, s.exported])).toEqual([['method', 'declaration', true], ['method', 'declaration', true]]);
+    const round = prepared.tour.symbols!.find((s) => s.name === 'round_price' && s.change === 'body')!;
+    const paths = usesOf(prepared, round).map((u) => prepared.tour.hunks.find((h) => h.id === u.hunkId)!.path);
+    expect(paths).toContain('src/main.cpp');
+    for (const use of usesOf(prepared, round)) expect(use.doubtful).toBeUndefined();
+  });
+
+  it('reads past macros that stand for keywords and attributes', () => {
+    const header = (value: string) =>
+      file('#pragma once', '', 'FMT_BEGIN_NAMESPACE', '', 'FMT_CONSTEXPR inline int limit() {', `  return ${value};`, '}', '', 'class Store {', ' public:', '  const Item& First() const LIFETIMEBOUND { return items_[0]; }', '  void Add(Item item) EXCLUSIVE_LOCKS_REQUIRED(mutex_);', '};', '', 'FMT_END_NAMESPACE');
+    const prepared = tourOf({ 'include/store.h': header('1') }, { 'include/store.h': header('2') });
+    expect(symbolNamed(prepared, 'limit')).toMatchObject({ kind: 'function', change: 'body', after: 'FMT_CONSTEXPR inline int limit()' });
+    expect(prepared.tour.hunks[0]!.uncertain).toBeFalsy();
+    const unchanged = analyseFiles(engine, parseUnifiedDiff(diffOf({ 'include/store.h': header('1') }, { 'include/store.h': header('2') })), new Map([['include/store.h', { base: header('1'), head: header('2') }]]));
+    expect(unchanged.get('include/store.h')!.head!.definitions.map((d) => d.qname)).toEqual(['limit', 'Store', 'Store.First', 'Store.Add']);
+  });
+
+  it('reads C files with the same grammar', () => {
+    const list = (body: string) => file('#include "list.h"', '', 'size_t listLength(const list *l) {', `  return ${body};`, '}');
+    const main = (body: string) => file('#include "list.h"', '', 'int main(void) {', `  ${body}`, '  return 0;', '}');
+    const header = file('#ifndef LIST_H', '#define LIST_H', '', '#include <stddef.h>', '', 'typedef struct list {', '  size_t len;', '} list;', '', 'size_t listLength(const list *l);', '', '#endif');
+    const prepared = tourOf({ 'src/list.h': header, 'src/list.c': list('l->len'), 'src/main.c': main('puts("hi");') }, { 'src/list.h': header, 'src/list.c': list('l ? l->len : 0'), 'src/main.c': main('listLength(NULL);') });
+    const length = symbolNamed(prepared, 'listLength');
+    expect(length).toMatchObject({ kind: 'function', change: 'body', exported: true });
+    expect(usesOf(prepared, length)).toEqual([expect.objectContaining({ kinds: ['call'] })]);
+    expect(usesOf(prepared, length)[0]!.doubtful).toBeUndefined();
+  });
+
+  it('reads macros, and leaves an Objective-C header to be read line by line', () => {
+    const prepared = tourOf({ 'src/limits.h': '#define MAX_ITEMS 10\n\nint limit();\n' }, { 'src/limits.h': '#define MAX_ITEMS 20\n\nint limit();\n' });
+    expect(symbolNamed(prepared, 'MAX_ITEMS')).toMatchObject({ kind: 'macro', change: 'body', exported: true });
+    const objc = '#import <Foundation/Foundation.h>\n\n@interface Cart : NSObject\n@property int total;\n@end\n';
+    const diff = diffOf({ 'Cart.h': objc }, { 'Cart.h': objc.replace('int total', 'NSInteger total') });
+    expect(analyseFiles(engine, parseUnifiedDiff(diff), new Map([['Cart.h', { base: objc, head: objc.replace('int total', 'NSInteger total') }]])).size).toBe(0);
+  });
+});
+
+describe('PowerShell', () => {
+  const module = (param: string, write: string) =>
+    file('function Get-Total {', `    param(${param})`, '    ($Prices | Measure-Object -Sum).Sum', '}', '', 'function Write-Receipt {', '    param($Total)', `    ${write}`, '}', '', 'Export-ModuleMember -Function Get-Total');
+  const script = (line: string) => file('Import-Module "$PSScriptRoot/Shop.psm1"', '', '$prices = @(1, 2)', line);
+
+  it('reads functions and their parameters, honours Export-ModuleMember, and follows calls in any case', () => {
+    const prepared = tourOf(
+      { 'scripts/Shop.psm1': module('[int[]]$Prices', 'Write-Host "Total: $Total"'), 'scripts/checkout.ps1': script("Write-Host 'start'") },
+      { 'scripts/Shop.psm1': module('[int[]]$Prices, [int]$Discount', 'Write-Output "Total: $Total"'), 'scripts/checkout.ps1': script('get-total -Prices $prices') },
+    );
+    const total = symbolNamed(prepared, 'Get-Total');
+    expect(total).toMatchObject({ kind: 'function', change: 'declaration', exported: true });
+    expect(total.after).toContain('[int]$Discount');
+    expect(symbolNamed(prepared, 'Write-Receipt')).toMatchObject({ change: 'body', exported: false });
+    expect(usesOf(prepared, total)).toEqual([expect.objectContaining({ kinds: ['call'] })]);
+    expect(usesOf(prepared, total)[0]!.doubtful).toBeUndefined();
   });
 });
 

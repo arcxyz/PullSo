@@ -13,16 +13,20 @@ export type LineRanges = ReadonlyArray<readonly [number, number]>;
 /** The lines to read uses on: given, or worked out from the definitions once they are known. */
 export type UseLines = LineRanges | ((definitions: readonly Definition[]) => LineRanges);
 
-const linesFor = (useLines: UseLines, definitions: readonly Definition[]): LineRanges => (typeof useLines === 'function' ? useLines(definitions) : useLines);
+export const linesFor = (useLines: UseLines, definitions: readonly Definition[]): LineRanges => (typeof useLines === 'function' ? useLines(definitions) : useLines);
 
 /** A definition found in the tree, before its hashes are worked out. */
-interface Raw {
+export interface Raw {
   kind: SymbolKind;
   name: string;
   qname: string;
   parent?: number;
   /** The node whose text is the definition: with its `export`, decorators or declaration keyword. */
   outer: Node;
+  /** Where that text starts when it begins before `outer`: Rust attributes are siblings of their item. */
+  from?: Node;
+  /** Where it starts when that is no node at all: C++ macros the parser read as spaces. */
+  start?: { index: number; row: number };
   /** Where the comment directly above it starts (or `outer`'s start). */
   docStartIndex: number;
   docStartRow: number;
@@ -34,7 +38,7 @@ interface Raw {
 const MAX_SIGNATURE = 2000;
 
 /** Comment spans of the tree, as [startIndex, endIndex), sorted. */
-function commentSpans(engine: SyntaxEngine, grammar: Grammar, root: Node, source: string): Array<[number, number]> {
+export function commentSpans(engine: SyntaxEngine, grammar: Grammar, root: Node, source: string): Array<[number, number]> {
   const spans: Array<[number, number]> = [];
   for (const { node } of engine.query(grammar, source).captures(root)) spans.push([node.startIndex, node.endIndex]);
   spans.sort((a, b) => a[0] - b[0]);
@@ -42,7 +46,7 @@ function commentSpans(engine: SyntaxEngine, grammar: Grammar, root: Node, source
 }
 
 /** The comment block right above `node` (no blank line between), or `node` itself. */
-function docStart(node: Node, isComment: (n: Node) => boolean): Node {
+export function docStart(node: Node, isComment: (n: Node) => boolean): Node {
   let first = node;
   let prev = node.previousSibling;
   while (prev && isComment(prev) && prev.endPosition.row >= first.startPosition.row - 1) {
@@ -56,7 +60,7 @@ function docStart(node: Node, isComment: (n: Node) => boolean): Node {
 }
 
 /** `text[start, end)` with comments removed and spaces squeezed: a declaration as people read it. */
-function declaration(text: string, start: number, end: number, comments: Array<[number, number]>): string {
+export function declaration(text: string, start: number, end: number, comments: Array<[number, number]>): string {
   const clean = squeeze(sliceWithout(text, start, end, comments))
     .replace(/\s*(?:\{|=>?|:)\s*$/, (m) => (m.includes('=>') ? ' =>' : ''))
     .trim();
@@ -64,24 +68,28 @@ function declaration(text: string, start: number, end: number, comments: Array<[
 }
 
 /** Works out each definition's hashes and line numbers. */
-function finish(text: string, raws: Raw[], comments: Array<[number, number]>): Definition[] {
+export function finish(text: string, raws: Raw[], comments: Array<[number, number]>): Definition[] {
   const children = new Map<number, Raw[]>();
   raws.forEach((raw) => {
     if (raw.parent !== undefined) children.set(raw.parent, [...(children.get(raw.parent) ?? []), raw]);
   });
   return raws.map((raw, index) => {
     const { outer } = raw;
-    const flat = sliceWithout(text, outer.startIndex, outer.endIndex, comments).replace(/\s+/g, '');
+    const first = raw.from ?? outer;
+    const startIndex = raw.start?.index ?? first.startIndex;
+    const startRow = raw.start?.row ?? first.startPosition.row;
+    const flat = sliceWithout(text, startIndex, outer.endIndex, comments).replace(/\s+/g, '');
     const skip = [...comments, ...(children.get(index) ?? []).map((c) => [c.docStartIndex, c.outer.endIndex] as [number, number])].sort((a, b) => a[0] - b[0]);
-    const own = sliceWithout(text, outer.startIndex, outer.endIndex, skip).replace(/\s+/g, '');
+    const own = sliceWithout(text, startIndex, outer.endIndex, skip).replace(/\s+/g, '');
     return {
       kind: raw.kind,
       name: raw.name,
       qname: raw.qname,
       ...(raw.parent !== undefined ? { parent: raw.parent } : {}),
       start: raw.docStartRow + 1,
-      end: outer.endPosition.row + 1,
-      declStart: outer.startPosition.row + 1,
+      // A node that takes the line break with it (a `#define`) ends on the line before.
+      end: outer.endPosition.column === 0 && outer.endPosition.row > startRow ? outer.endPosition.row : outer.endPosition.row + 1,
+      declStart: startRow + 1,
       nameLine: raw.nameNode.startPosition.row + 1,
       exported: raw.exported,
       signature: raw.signature,
@@ -93,12 +101,12 @@ function finish(text: string, raws: Raw[], comments: Array<[number, number]>): D
 }
 
 /** Captures of `source` on the given lines only. */
-function capturesOn(engine: SyntaxEngine, grammar: Grammar, source: string, root: Node, lines: LineRanges) {
+export function capturesOn(engine: SyntaxEngine, grammar: Grammar, source: string, root: Node, lines: LineRanges) {
   const query = engine.query(grammar, source);
   return lines.flatMap(([a, b]) => query.captures(root, { startPosition: { row: a - 1, column: 0 }, endPosition: { row: b, column: 0 } }));
 }
 
-const ownerText = (node: Node | null | undefined): string | undefined => {
+export const ownerText = (node: Node | null | undefined): string | undefined => {
   if (!node) return undefined;
   const text = node.text.replace(/\s+/g, '');
   return text.length <= 60 ? text : undefined;
@@ -114,6 +122,46 @@ export function dedupe(uses: Use[]): Use[] {
     return true;
   });
 }
+
+/**
+ * A list to add definitions to as a tree is walked. Each one starts at the comment block right
+ * above it (or above `docNode`), and its name node is remembered so it is not read as a use.
+ */
+export function definitionList(isComment: (node: Node) => boolean) {
+  const raws: Raw[] = [];
+  const nameNodes = new Set<number>();
+  const add = (raw: Omit<Raw, 'docStartIndex' | 'docStartRow'>, docNode: Node = raw.from ?? raw.outer): number => {
+    const doc = docStart(docNode, isComment);
+    raws.push({ ...raw, docStartIndex: doc.startIndex, docStartRow: doc.startPosition.row });
+    nameNodes.add(raw.nameNode.id);
+    return raws.length - 1;
+  };
+  return { raws, nameNodes, add };
+}
+
+/**
+ * Whether a bare name is a parameter or local variable of a function around it, which hides
+ * any definition of that name. `scopes` are the node types of functions, `binds` tells a name
+ * being bound. Each function is read once.
+ */
+export function localNames(scopes: ReadonlySet<string>, binds: (node: Node) => boolean, types: string[] = ['identifier']): (node: Node) => boolean {
+  const cache = new Map<number, Set<string>>();
+  const of = (scope: Node) => {
+    let names = cache.get(scope.id);
+    if (!names) {
+      names = new Set(scope.descendantsOfType(types).filter(binds).map((n) => n.text));
+      cache.set(scope.id, names);
+    }
+    return names;
+  };
+  return (node) => {
+    for (let p = node.parent; p; p = p.parent) if (scopes.has(p.type) && of(p).has(node.text)) return true;
+    return false;
+  };
+}
+
+/** Whether `child` is the node in `node`'s `field`. */
+export const hasField = (node: Node | null | undefined, field: string, child: Node) => node?.childForFieldName(field)?.id === child.id;
 
 // --- TypeScript and JavaScript --------------------------------------------------------------
 

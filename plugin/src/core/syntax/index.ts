@@ -10,10 +10,20 @@ import { extractSvelte, extractVue } from './components.ts';
 import type { Grammar, SyntaxEngine } from './engine.ts';
 import { extractBash, extractCss, extractJson, extractPhp, extractPython, extractScript, type LineRanges, type UseLines } from './extract.ts';
 import type { Definition, FileSyntax, SymbolKind, SyntaxLanguage } from './model.ts';
+import { extractCpp } from './cpp.ts';
+import { extractCsharp } from './csharp.ts';
+import { extractGo } from './go.ts';
+import { extractJava } from './java.ts';
+import { extractPowershell } from './powershell.ts';
+import { extractRuby } from './ruby.ts';
+import { extractRust } from './rust.ts';
 
 export type { ChangeKind, DefinitionChange } from './compare.ts';
 export type { Definition, FileSyntax, ImportBinding, SymbolKind, SyntaxLanguage, Use, UseKind } from './model.ts';
 export { syntaxEngine, type SyntaxEngine } from './engine.ts';
+
+/** What only an Objective-C header has. */
+const OBJECTIVE_C = /^\s*(?:@(?:interface|protocol|implementation|end|property|class)\b|#import\b)/m;
 
 /** Bigger files are read line by line, as before. */
 export const SYNTAX_MAX_CHARS = 1_000_000;
@@ -29,6 +39,14 @@ const BY_EXTENSION: Array<[RegExp, SyntaxLanguage]> = [
   [/\.css$/i, 'css'],
   [/\.json$/i, 'json'],
   [/\.(?:sh|bash)$/i, 'bash'],
+  [/\.go$/i, 'go'],
+  [/\.rs$/i, 'rust'],
+  [/\.java$/i, 'java'],
+  [/\.cs$/i, 'csharp'],
+  [/\.(?:rb|rake)$/i, 'ruby'],
+  // C reads as well with the C++ grammar as with its own, and a `.h` file may be either.
+  [/\.(?:cpp|cc|cxx|c\+\+|hpp|hh|hxx|h\+\+|ipp|tpp|inl|c|h)$/i, 'cpp'],
+  [/\.(?:ps1|psm1)$/i, 'powershell'],
 ];
 
 /** The language PullSo parses a file in, from its name or its `#!` line; undefined for every other file. */
@@ -37,7 +55,12 @@ export function syntaxLanguageOf(path: string, firstLine?: string): SyntaxLangua
   if (/\.min\.(?:js|css)$/i.test(path)) return undefined;
   for (const [re, language] of BY_EXTENSION) if (re.test(path)) return language;
   const name = path.split('/').pop() ?? '';
-  if (!name.includes('.') && firstLine && /^#!.*\b(?:ba|z|da)?sh\b/.test(firstLine)) return 'bash';
+  if (!name.includes('.') && firstLine?.startsWith('#!')) {
+    if (/\b(?:ba|z|da)?sh\b/.test(firstLine)) return 'bash';
+    if (/\bruby\b/.test(firstLine)) return 'ruby';
+    if (/\bpwsh\b/.test(firstLine)) return 'powershell';
+  }
+  if (/^(?:Rakefile|Guardfile|Capfile)$/.test(name)) return 'ruby';
   return undefined;
 }
 
@@ -52,6 +75,13 @@ const GRAMMARS: Record<SyntaxLanguage, Grammar[]> = {
   css: ['css'],
   json: ['json'],
   bash: ['bash'],
+  go: ['go'],
+  rust: ['rust'],
+  java: ['java'],
+  csharp: ['csharp'],
+  ruby: ['ruby'],
+  cpp: ['cpp'],
+  powershell: ['powershell'],
 };
 
 /** The grammars these languages need. */
@@ -81,6 +111,20 @@ export function extractFile(engine: SyntaxEngine, language: SyntaxLanguage, path
       return extractJson(engine, text);
     case 'bash':
       return extractBash(engine, text, useLines);
+    case 'go':
+      return extractGo(engine, text, lines);
+    case 'rust':
+      return extractRust(engine, text, lines);
+    case 'java':
+      return extractJava(engine, text, lines);
+    case 'csharp':
+      return extractCsharp(engine, text, lines);
+    case 'ruby':
+      return extractRuby(engine, text, lines);
+    case 'cpp':
+      return extractCpp(engine, text, lines);
+    case 'powershell':
+      return extractPowershell(engine, text, lines, path);
   }
 }
 
@@ -187,6 +231,8 @@ export function analyseFiles(engine: SyntaxEngine, files: readonly DiffFile[], t
     if ((file.status !== 'added' && pair.base === undefined) || (file.status !== 'removed' && pair.head === undefined)) continue;
     const language = syntaxLanguageOf(file.path, (pair.head ?? pair.base)?.slice(0, 200).split('\n')[0]);
     if (!language) continue;
+    // A `.h` file of Objective-C would read as broken C++.
+    if (language === 'cpp' && /\.h$/i.test(file.path) && [pair.base, pair.head].some((t) => t !== undefined && OBJECTIVE_C.test(t))) continue;
     const lines = changedLines(file.hunks);
     try {
       // Uses on the added lines link hunks; anywhere in a changed definition, on either side,

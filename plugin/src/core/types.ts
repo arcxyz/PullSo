@@ -70,20 +70,41 @@ export interface FileChange {
 }
 
 /** The languages PullSo parses. Every other file is read line by line. */
-export type SyntaxLanguage = 'typescript' | 'tsx' | 'javascript' | 'svelte' | 'vue' | 'python' | 'php' | 'css' | 'json' | 'bash';
+export type SyntaxLanguage =
+  | 'typescript'
+  | 'tsx'
+  | 'javascript'
+  | 'svelte'
+  | 'vue'
+  | 'python'
+  | 'php'
+  | 'css'
+  | 'json'
+  | 'bash'
+  | 'go'
+  | 'rust'
+  | 'java'
+  | 'csharp'
+  | 'ruby'
+  | 'cpp'
+  | 'powershell';
 
 export type SymbolKind =
   | 'function'
   | 'component'
   | 'method'
   | 'class'
+  | 'struct'
   | 'interface'
   | 'type'
   | 'enum'
   | 'variable'
   | 'field'
   | 'namespace'
+  | 'module'
   | 'trait'
+  | 'impl'
+  | 'macro'
   | 'props'
   | 'rule'
   | 'key';
@@ -393,7 +414,7 @@ export interface TourStats {
 }
 
 /** Version of the analysis a tour was built with; older stored tours are rebuilt. */
-export const TOUR_FORMAT = 4;
+export const TOUR_FORMAT = 5;
 
 export interface Tour {
   /** "owner/repo/number/headSha12". */

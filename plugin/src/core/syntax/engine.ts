@@ -7,7 +7,24 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { Language, Parser, Query, type Node, type Range, type Tree } from 'web-tree-sitter';
 
-export type Grammar = 'typescript' | 'tsx' | 'javascript' | 'python' | 'php' | 'css' | 'bash' | 'svelte' | 'html' | 'json';
+export type Grammar =
+  | 'typescript'
+  | 'tsx'
+  | 'javascript'
+  | 'python'
+  | 'php'
+  | 'css'
+  | 'bash'
+  | 'go'
+  | 'rust'
+  | 'java'
+  | 'csharp'
+  | 'ruby'
+  | 'cpp'
+  | 'powershell'
+  | 'svelte'
+  | 'html'
+  | 'json';
 
 /** Where each grammar's `.wasm` file lives: VS Code's bundle, plus Svelte, HTML (for Vue) and JSON. */
 const WASM: Record<Grammar, string> = {
@@ -18,6 +35,13 @@ const WASM: Record<Grammar, string> = {
   php: '@vscode/tree-sitter-wasm/wasm/tree-sitter-php.wasm',
   css: '@vscode/tree-sitter-wasm/wasm/tree-sitter-css.wasm',
   bash: '@vscode/tree-sitter-wasm/wasm/tree-sitter-bash.wasm',
+  go: '@vscode/tree-sitter-wasm/wasm/tree-sitter-go.wasm',
+  rust: '@vscode/tree-sitter-wasm/wasm/tree-sitter-rust.wasm',
+  java: '@vscode/tree-sitter-wasm/wasm/tree-sitter-java.wasm',
+  csharp: '@vscode/tree-sitter-wasm/wasm/tree-sitter-c-sharp.wasm',
+  ruby: '@vscode/tree-sitter-wasm/wasm/tree-sitter-ruby.wasm',
+  cpp: '@vscode/tree-sitter-wasm/wasm/tree-sitter-cpp.wasm',
+  powershell: '@vscode/tree-sitter-wasm/wasm/tree-sitter-powershell.wasm',
   svelte: '@tree-sitter-grammars/tree-sitter-svelte/tree-sitter-svelte.wasm',
   html: 'tree-sitter-html/tree-sitter-html.wasm',
   json: 'tree-sitter-json/tree-sitter-json.wasm',
@@ -124,25 +148,25 @@ export function sliceWithout(text: string, start: number, end: number, skip: Rea
 }
 
 /**
- * Line ranges (1-based, inclusive) the parser could not read: each ERROR node, outermost only,
- * and each MISSING token. When the whole file ends up under one ERROR node (a grammar that
- * stumbles on one construct can do that), the complete statements inside it still count as read.
+ * Line ranges (1-based, inclusive) the parser could not read: the loose tokens of each ERROR
+ * node, and each MISSING token. An ERROR node can hold a large part of the file (a grammar that
+ * stumbles on one construct, or on a macro, can do that): the complete statements inside it
+ * still count as read.
  */
 export function errorLines(root: Node): Array<[number, number]> {
   const out: Array<[number, number]> = [];
   if (!root.hasError) return out;
   const push = (node: Node) => out.push([node.startPosition.row + 1, node.endPosition.row + 1]);
-  const visit = (node: Node, top: boolean) => {
+  const visit = (node: Node) => {
     if (node.isMissing) return push(node);
-    if (node.isError && !top) return push(node);
     if (!node.hasError && !node.isError) return;
     for (const child of node.children) {
-      if (top && node.isError && !child.isError && (!child.isNamed || child.childCount === 0)) {
+      if (node.isError && !child.isError && (!child.isNamed || child.childCount === 0)) {
         if (!child.type.includes('comment')) push(child);
-      } else visit(child, false);
+      } else visit(child);
     }
   };
-  visit(root, true);
+  visit(root);
   out.sort((a, b) => a[0] - b[0]);
   const merged: Array<[number, number]> = [];
   for (const [a, b] of out) {
