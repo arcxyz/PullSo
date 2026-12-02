@@ -182,6 +182,8 @@ PullSo only reads from GitHub: it never posts anything. It keeps your tours, mar
 
 [CONTRIBUTING.md](CONTRIBUTING.md) explains how the repository is laid out, how to run PullSo from a checkout and how to run the tests.
 
+To report a vulnerability, follow [SECURITY.md](SECURITY.md) instead of opening an issue.
+
 ## Not yet
 
 - A standalone command-line tool that uses an Anthropic API key.
