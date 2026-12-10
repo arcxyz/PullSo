@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { dependencyReports, lockfilesOf, MAX_LOCKFILE_BYTES } from './dependencies.ts';
+import { MAX_SCHEMA_BYTES, schemaFilesOf, schemaReports } from './schema.ts';
 import { gitShow, gitShowBytes, gitShowMany } from './git.ts';
 import { GitHubClient, resolveGitHubAuth } from './github.ts';
 import {
@@ -263,6 +264,8 @@ export class TourService extends EventEmitter<{ updated: [Tour] }> {
     const prepared = buildTour(fetched, sources, syntax);
     const dependencies = await this.dependencies(client, ref, fetched, prepared.tour, prepared.lines);
     if (dependencies.length) prepared.tour.dependencies = dependencies;
+    const schemas = await this.schemas(client, ref, fetched, prepared.tour, prepared.lines);
+    if (schemas.length) prepared.tour.schemas = schemas;
     prepared.tour.narrator = this.narrator;
     if (language) prepared.tour.language = language;
     if (grouping === 'folders') prepared.tour.grouping = 'folders';
@@ -390,6 +393,42 @@ export class TourService extends EventEmitter<{ updated: [Tour] }> {
       reports = dependencyReports(tour, lines, heads, bases);
     }
     this.log(`compared ${reports.filter((r) => !r.error).length} of ${files.length} lockfiles`);
+    return reports;
+  }
+
+  /**
+   * What the changed schema files do to the data model. Reads each one at the head (its base
+   * comes from the head and the diff), and at the base too only when the diff does not fit.
+   */
+  private async schemas(client: GitHubClient, ref: PrRef, fetched: FetchedDiff, tour: Tour, lines: Map<string, string[]>) {
+    const files = schemaFilesOf(tour);
+    if (!files.length) return [];
+    const read = async (path: string, sha: string) => {
+      try {
+        const text = fetched.source === 'git' ? await gitShow(this.cacheDir, ref.owner, ref.repo, sha, path) : await client.getFileText(ref, path, sha);
+        return text !== undefined && text.length <= MAX_SCHEMA_BYTES ? text : undefined;
+      } catch (error) {
+        this.log(`could not read ${path}: ${(error as Error).message}`);
+        return undefined;
+      }
+    };
+    const heads = new Map<string, string>();
+    for (const file of files.filter((f) => f.status !== 'added' && f.status !== 'removed')) {
+      const text = await read(file.path, fetched.pr.headSha);
+      if (text !== undefined) heads.set(file.path, text);
+    }
+    let reports = schemaReports(tour, lines, heads);
+    const unread = reports.filter((r) => r.error).map((r) => tour.files.find((f) => f.id === r.fileId)!);
+    if (unread.length) {
+      const bases = new Map<string, string>();
+      const sha = await this.baseSha(tour);
+      for (const file of unread) {
+        const text = await read(file.oldPath ?? file.path, sha);
+        if (text !== undefined) bases.set(file.oldPath ?? file.path, text);
+      }
+      reports = schemaReports(tour, lines, heads, bases);
+    }
+    this.log(`compared ${reports.filter((r) => !r.error).length} of ${files.length} schema files`);
     return reports;
   }
 

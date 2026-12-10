@@ -448,6 +448,8 @@ export interface Tour {
   untested?: string[];
   /** Packages each changed lockfile adds, removes or moves to another version. */
   dependencies?: DependencyReport[];
+  /** What each changed database schema file does to the tables, columns and enums. */
+  schemas?: SchemaReport[];
   /** Definitions the PR adds, removes or changes, in the files PullSo parsed. */
   symbols?: TourSymbol[];
   /** Hunks that use a symbol other hunks change. */
@@ -485,6 +487,38 @@ export interface DependencyReport {
   manager: string;
   changes: DependencyChange[];
   /** Why the lockfile could not be compared, when it could not. */
+  error?: string;
+}
+
+/** Why PullSo asks the reviewer to look at a change of the data model. */
+export type SchemaRisk = 'drops-data' | 'required-no-default' | 'now-required' | 'type-changed' | 'new-unique' | 'enum-value-removed';
+
+/** A table, column, relation, index, enum or enum value a schema change adds, removes or changes. */
+export interface SchemaChange {
+  aspect: 'model' | 'field' | 'relation' | 'index' | 'enum' | 'enum-value';
+  change: 'added' | 'removed' | 'changed';
+  /** The model (table) or enum it belongs to, or that it is. */
+  model: string;
+  /** The field, the index as written, or the enum value; absent for the model or enum itself. */
+  name?: string;
+  /** How it is declared before and after: "String? @unique", or the model's name and table. */
+  from?: string;
+  to?: string;
+  /** Set when the change needs a careful look for the data already stored, found by code. */
+  risk?: SchemaRisk;
+}
+
+/** What one changed schema file does to the data model. */
+export interface SchemaReport {
+  fileId: string;
+  path: string;
+  kind: 'prisma';
+  changes: SchemaChange[];
+  /** Fields the PR leaves as they were, by changed model. */
+  unchanged: Record<string, number>;
+  /** Migration files the PR adds next to the schema. */
+  migrations: string[];
+  /** Why the file could not be compared, when it could not. */
   error?: string;
 }
 

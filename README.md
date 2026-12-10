@@ -153,6 +153,7 @@ In the languages PullSo parses (see [How it works](#how-it-works)):
 - It also shows what the rendered page hides from you but not from an AI agent: HTML comments, invisible characters and removed HTML.
 - A changed image shows before and after.
 - A changed lockfile gets a list of the packages it adds, removes, upgrades and downgrades. New major versions, install scripts and packages from outside the registry come first.
+- A changed Prisma schema shows as the tables and enums it adds, removes or changes, with each column, relation, index or value that changes. PullSo reads it with its migration, in the same chapter, and marks what puts the rows already stored at risk: a dropped table or column, a new required column without a default, a column that becomes required, a changed type, a new unique rule or a removed enum value.
 
 ### Diagrams
 

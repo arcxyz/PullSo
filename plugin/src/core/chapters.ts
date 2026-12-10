@@ -77,8 +77,16 @@ function testSubjectPath(testPath: string, codeByStem: Map<string, string[]>): s
   return tie && bestScore === 0 && candidates.length > 1 ? undefined : best;
 }
 
-/** Folder a file is packed in: its own, or for a test, the folder of the code it tests. */
+/** A Prisma migration, kept next to its schema: `prisma/migrations/<name>/migration.sql`. */
+const PRISMA_MIGRATION = /^(.*?)\/?migrations\/[^/]+\/migration\.sql$/;
+
+/**
+ * Folder a file is packed in: its own; for a test, the folder of the code it tests; for a
+ * Prisma migration, the folder of its schema, so the two read as one change of the data model.
+ */
 function packDir(file: FileChange, codeByStem: Map<string, string[]>): string {
+  const migration = PRISMA_MIGRATION.exec(file.path);
+  if (migration) return migration[1]!;
   if (file.category !== 'test') return dirOf(file.path);
   const subject = testSubjectPath(file.path, codeByStem);
   return subject ? dirOf(subject) : dirOf(file.path);

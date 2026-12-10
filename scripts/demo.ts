@@ -10,6 +10,7 @@ import { demoHeadFile, demoTour, narrateFirstChapter } from '../test/fixtures/de
 import { docsFileBytes, docsHeadFile, docsTour } from '../test/fixtures/docs-tour.ts';
 import { mapTour } from '../test/fixtures/map-tour.ts';
 import { partsTour } from '../test/fixtures/parts-tour.ts';
+import { schemaTour } from '../test/fixtures/schema-tour.ts';
 import { narrateApiChapter, symbolsHeadFile, symbolsTour } from '../test/fixtures/symbols-tour.ts';
 
 const store = new TourStore(join(mkdtempSync(join(tmpdir(), 'pullso-demo-')), 'pullso.db'));
@@ -29,6 +30,9 @@ store.save(huge);
 const parsed = await symbolsTour();
 store.save(parsed);
 narrateApiChapter(store, parsed.tour);
+// And one changes a Prisma schema with its migration: the data model as tables.
+const schema = schemaTour();
+store.save(schema);
 const server = await startServer({
   store,
   version: 'demo',
@@ -41,6 +45,7 @@ console.log(`Documents, images and packages: ${tourUrl(server.url, docs.tour)}`)
 console.log(`Chapter map and test coverage: ${tourUrl(server.url, linked.tour)}`);
 console.log(`Read with the syntax analysis: ${tourUrl(server.url, parsed.tour)}`);
 console.log(`The parts of a huge PR: ${tourUrl(server.url, huge.tour)}`);
+console.log(`The data model: ${tourUrl(server.url, schema.tour)}`);
 
 const delay = Number(process.env.DEMO_NARRATE_AFTER_MS ?? 4000);
 setTimeout(() => {

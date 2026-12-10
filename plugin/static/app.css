@@ -1543,6 +1543,37 @@ a.button.primary,
     }
   }
 
+  /* What a schema file's change does to the data model: one box per table or enum. */
+  & .schema-boxes {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+    gap: 8px;
+    margin-top: 8px;
+  }
+  & .schema-box {
+    min-width: 0;
+    padding: 6px 10px 8px;
+    border: 1px solid var(--border);
+    border-top: 3px solid var(--medium);
+    border-radius: 6px;
+
+    &[data-kind='added'] {
+      border-top-color: var(--ok);
+    }
+    &[data-kind='removed'] {
+      border-top-color: var(--high);
+    }
+    & .schema-name {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px 8px;
+      align-items: baseline;
+    }
+    & .deps-versions {
+      overflow-wrap: anywhere;
+    }
+  }
+
   /* A changed image before and after, side by side or one above the other. */
   & .image-compare {
     display: grid;

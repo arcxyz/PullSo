@@ -45,6 +45,8 @@ function firstMatches(lines: string[], re: RegExp, max = 3): string[] {
   return [...found];
 }
 
+/** A database schema that migrations are made from: a change to it changes the tables. */
+const SCHEMA_PATH = /\.prisma$/i;
 const MIGRATION_PATH = /(^|\/)(migrations?|migrate|schema-migrations|alembic\/versions|db\/migrate)\/|\.sql$/i;
 const DATA_DELETION = /\b(DROP\s+(?:TABLE|COLUMN|INDEX|SCHEMA|DATABASE|TYPE)|TRUNCATE(?:\s+TABLE)?|DELETE\s+FROM|ALTER\s+TABLE\s+\S+\s+DROP)\b|\.(dropTable|dropColumn|deleteMany|truncate)\(/i;
 const SECURITY_PATH = /(^|\/)[^/]*(auth|permission|rbac|acl|security|crypto|session|oauth|jwt|csrf|secret|credential|policy|policies)[^/]*(\/|\.)/i;
@@ -210,6 +212,7 @@ export function hunkFlags(hunk: Pick<Hunk, 'lines' | 'path'>, file: Pick<FileCha
   const path = file.path;
 
   if (MIGRATION_PATH.test(path)) flags.push(noted('migration', label('fact.migrationFile', { file: path.split('/').pop()! })));
+  else if (SCHEMA_PATH.test(path)) flags.push(noted('migration', label('fact.schemaFile', { file: path.split('/').pop()! })));
 
   if (file.category !== 'test' && file.category !== 'docs') {
     const deletions = firstMatches(plus, DATA_DELETION);

@@ -9,6 +9,7 @@ import { buildTour, TourStore, UI_STRINGS } from '../../plugin/src/core/index.ts
 import { createApp } from '../../plugin/src/server/index.ts';
 import { demoTour, narrateFirstChapter } from '../fixtures/demo-tour.ts';
 import { docsFileBytes, docsHeadFile, docsTour } from '../fixtures/docs-tour.ts';
+import { schemaTour } from '../fixtures/schema-tour.ts';
 import { codeLines, diffOf, fakePr } from '../helpers.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'pullso-pages-'));
@@ -24,6 +25,9 @@ const get = async (path: string) => (await app.request(path)).text();
 const docs = docsTour();
 store.save(docs);
 const docsApp = createApp({ store, headFile: docsHeadFile, fileBytes: docsFileBytes });
+// A third with a Prisma schema and its migration.
+const schema = schemaTour();
+store.save(schema);
 
 afterAll(() => {
   store.close();
@@ -80,6 +84,35 @@ describe('markup', () => {
   const docsPages = [docsPr, ...docs.tour.chapters.map((c) => `${docsPr}/${c.id}`), ...folded];
   it.each(docsPages)('%s, with documents, images and packages, is valid HTML', async (path) => {
     expect(await validate(await (await docsApp.request(path)).text())).toEqual([]);
+  });
+});
+
+describe('the data model', () => {
+  const schemaPr = '/acme/shop/pull/52';
+  const chapter = schema.tour.chapters.find((c) => c.hunkIds.some((id) => schema.tour.hunks.find((h) => h.id === id)!.path === 'prisma/schema.prisma'))!;
+  const file = schema.tour.files.find((f) => f.path === 'prisma/schema.prisma')!;
+
+  it.each([schemaPr, ...schema.tour.chapters.map((c) => `${schemaPr}/${c.id}`)])('%s is valid HTML', async (path) => {
+    expect(await validate(await get(path))).toEqual([]);
+  });
+
+  it('shows above the schema the tables and enums the PR touches, with what puts stored rows at risk', async () => {
+    const page = await get(`${schemaPr}/${chapter.id}`);
+    const card = page.slice(page.indexOf('<div class="deps schema">'), page.indexOf('</div>\n    \n', page.indexOf('<div class="deps schema">')));
+    expect(card).toContain('1 new table · 2 tables changed · 1 enum changed');
+    expect(card).toContain('6 changes need a careful look for the rows already stored');
+    expect(card).toContain('Migration added: <code>20261201000000_coupons/migration.sql</code>');
+    expect(card).toMatch(/<code>Order<\/code> <span class="deps-kind">table changed/);
+    expect(card).toMatch(/<code class="deps-name">legacyId<\/code>\s*<code class="deps-versions">Int\?<\/code>\s*<span class="deps-kind">removed<\/span>\s*<span class="tag tag-warn">drops stored data<\/span>/);
+    expect(card).toMatch(/<code class="deps-name">coupons<\/code>\s*<code class="deps-versions">→ Coupon\[\]<\/code>/);
+    expect(card).toContain('4 fields unchanged');
+    expect(card).toContain('<span class="tag tag-warn">value may be in use</span>');
+  });
+
+  it('lists each schema file in the overview, linked to its card', async () => {
+    const page = await get(schemaPr);
+    expect(page).toContain(`<a href="${schemaPr}/${chapter.id}#file-${file.id}"><code>prisma/schema.prisma</code></a>`);
+    expect(page).toContain('<h2>Data model</h2>');
   });
 });
 
