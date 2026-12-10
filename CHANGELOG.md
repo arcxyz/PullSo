@@ -4,8 +4,6 @@ What changes for users in each version of PullSo. Claude Code gives you a new ve
 
 ## Unreleased
 
-- After new commits, chapters whose changes are the same as before keep their explanations, so the tour is ready sooner. Claude corrects the other chapters from what it wrote before instead of starting over, and the tour marks what is new since the previous commit.
-
 ## 0.2.0 (2026-11-27)
 
 - PullSo now parses Go, Rust, Java, C#, Ruby, C, C++ and PowerShell too. Each change names the function, method, struct or class it is in, and uses are followed through packages, modules, namespaces, `use` and `using`, includes and `require`, so files that define and use each other share a chapter.
