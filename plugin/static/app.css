@@ -1534,7 +1534,8 @@ a.button.primary,
       font-family: var(--mono);
       font-size: 12px;
     }
-    & .deps-kind {
+    & .deps-kind,
+    & .caps-aspect {
       color: var(--text-2);
       font-size: 12px;
     }
