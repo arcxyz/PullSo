@@ -10,6 +10,7 @@
   "scripts": {
     "postinstall": "node scripts/postinstall.ts",
     "demo": "node scripts/demo.ts",
+    "changelog": "node scripts/changelog.ts",
     "test": "vitest run",
     "test:e2e": "vitest run --config test/e2e/vitest.config.ts",
     "typecheck": "tsc -p tsconfig.json && tsc -p test/e2e && tsc -p tsconfig.browser.json"

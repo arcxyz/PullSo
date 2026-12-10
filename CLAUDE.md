@@ -9,7 +9,7 @@ PullSo is a Claude Code plugin that turns a large GitHub pull request into a gui
 - `plugin/` is exactly what Claude Code installs. Only files the plugin needs at runtime go there; tests, fixtures and scripts stay outside it.
 - `plugin/src/mcp/start.ts` and `packages.ts` run before the plugin's packages may exist: they import only `node:` modules. Keep it that way.
 - Question every new dependency and prefer what Node and the browser already do. Runtime packages go in `plugin/package.json` with exact versions (`npm install --save-exact --prefix plugin <package>`); commit `plugin/package-lock.json` with it. Claude Code installs them with `--ignore-scripts`, so a runtime package must not need an install script. Development tools go in the root `package.json`.
-- Do not change the plugin's version in a pull request: users get a new PullSo only when a release changes it (see "Release a version" in `CONTRIBUTING.md`). Add a line for each change users will notice under **Unreleased** in `CHANGELOG.md`.
+- Do not change the plugin's version in a pull request: users get a new PullSo only when a release changes it (see "Release a version" in `CONTRIBUTING.md`). Do not edit `CHANGELOG.md` either: for each change users will notice, add a one-line list item to a new file `changelog.d/<branch>.md` (see `changelog.d/README.md`). A release moves them into `CHANGELOG.md`.
 
 ## Pages
 
