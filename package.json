@@ -9,6 +9,7 @@
   },
   "scripts": {
     "postinstall": "node scripts/postinstall.ts",
+    "bench": "node scripts/bench.ts",
     "demo": "node scripts/demo.ts",
     "test": "vitest run",
     "test:e2e": "vitest run --config test/e2e/vitest.config.ts",

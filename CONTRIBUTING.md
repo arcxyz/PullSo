@@ -12,6 +12,7 @@ npm test            # core, MCP, server and page tests, no browser
 npm run test:e2e    # browser tests with Playwright's Chromium
 npm run typecheck   # the Node code, the browser tests and plugin/static/app.js
 npm run demo        # sample tours on http://127.0.0.1:4410
+npm run bench       # tours of 18 public pull requests, compared with the last accepted run
 ```
 
 `npm run test:e2e` needs Chromium. Run `npx playwright install chromium` once, or set `PULLSO_CHROMIUM` to a Chromium binary.
@@ -69,7 +70,8 @@ Claude Code gives users a new PullSo only when the version in `plugin/.claude-pl
 | `test/` | Unit, server and page tests. Browser tests are in `test/e2e`. |
 | `.github/workflows` | The tests that GitHub Actions runs on every pull request. |
 | `docs/images` | The screenshots in `README.md`, from a tour of a public pull request. |
-| `scripts/` | `postinstall.ts`, which installs `plugin/`'s packages, and `demo.ts`, which serves the sample tours. |
+| `scripts/` | `postinstall.ts`, which installs `plugin/`'s packages, `demo.ts`, which serves the sample tours, and `bench.ts`, which builds the tours of the pull requests in `bench/`. |
+| `bench/` | The public pull requests `npm run bench` builds (`prs.json`) and what the analysis found in them last time (`results.json`). |
 | `.claude-plugin/marketplace.json` | Makes this repository a plugin marketplace. |
 
 ## No build
