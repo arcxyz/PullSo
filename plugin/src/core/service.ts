@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { carryNarration } from './carry.ts';
+import { carryNarration, draftNarration, narrationNews, renderDraft, type NarrationDraft } from './carry.ts';
 import { dependencyReports, lockfilesOf, MAX_LOCKFILE_BYTES } from './dependencies.ts';
 import { gitShow, gitShowBytes, gitShowMany } from './git.ts';
 import { GitHubClient, resolveGitHubAuth } from './github.ts';
@@ -319,6 +319,7 @@ export class TourService extends EventEmitter<{ updated: [Tour] }> {
           Object.keys(t.narrations).length > 0,
       );
     if (!previous) return { tour };
+    const from = { id: previous.id, headSha: previous.pr.headSha };
     const candidates = carryNarration(previous, this.store.hunkHashes(previous), tour, this.store.hunkHashes(tour));
     const index = this.diffIndex(tour.id);
     const narrations: Tour['narrations'] = {};
@@ -331,9 +332,17 @@ export class TourService extends EventEmitter<{ updated: [Tour] }> {
       narrations[candidate.chapterId] = { ...checked.value, narratedAt: candidate.narration.narratedAt, carriedFrom: previous.id };
     }
     const chapters = Object.keys(narrations);
-    if (!chapters.length) return { tour };
+    if (!chapters.length) return { tour: this.save({ ...tour, previous: from }) };
     this.log(`kept the narration of ${chapters.length} chapters from ${previous.id}`);
-    return { tour: this.save({ ...tour, narrations, status: 'narrating' }), carried: { from: previous.id, chapters } };
+    return { tour: this.save({ ...tour, previous: from, narrations, status: 'narrating' }), carried: { from: previous.id, chapters } };
+  }
+
+  /** What the narrator corrects for a chapter the previous tour of the PR explained differently. */
+  private draft(tour: Tour, chapterId: string): NarrationDraft | undefined {
+    if (!tour.previous) return undefined;
+    const previous = this.store.get(tour.previous.id);
+    if (!previous) return undefined;
+    return draftNarration(previous, this.store.hunkHashes(previous), tour, this.store.hunkHashes(tour), chapterId);
   }
 
   /**
@@ -636,7 +645,10 @@ export class TourService extends EventEmitter<{ updated: [Tour] }> {
     if (chapter.kind === 'noise') {
       return { text: `${chapter.id} is ${chapter.autoTitle.toLowerCase()}: folded in the UI and not meant to be narrated line by line.`, page: 1, pages: 1 };
     }
-    return renderChapter(tour, chapter, this.store.lines(id, chapter.hunkIds), page, undefined, this.store.sources(id));
+    const kept = tour.narrations[chapter.id]?.carriedFrom;
+    const draft = tour.previous && !kept && page <= 1 ? this.draft(tour, chapter.id) : undefined;
+    const before = draft && tour.previous ? renderDraft(draft, tour.previous.headSha.slice(0, 7)) : [];
+    return renderChapter(tour, chapter, this.store.lines(id, chapter.hunkIds), page, undefined, this.store.sources(id), before);
   }
 
   hunks(id: string, hunkIds: string[]): string {
@@ -658,7 +670,9 @@ export class TourService extends EventEmitter<{ updated: [Tour] }> {
     const tour = this.get(id);
     const result = validateChapterNarration(tour, chapterId, input, this.diffIndex(id));
     if (!result.ok) return result;
-    const narrations = { ...tour.narrations, [chapterId]: result.value };
+    // After new commits, the page marks what the narration says that the previous tour did not.
+    const narration = tour.previous ? { ...result.value, news: narrationNews(this.draft(tour, chapterId), result.value) } : result.value;
+    const narrations = { ...tour.narrations, [chapterId]: narration };
     this.save({ ...tour, narrations, status: tour.status === 'ready' ? 'ready' : 'narrating' });
     const warning = result.value.attention === 'careful' ? carefulShareWarning(tour, narrations) : undefined;
     return warning ? { ...result, warnings: [...result.warnings, warning] } : result;

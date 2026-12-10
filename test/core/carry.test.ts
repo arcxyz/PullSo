@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { carryNarration, chapterBasis } from '../../plugin/src/core/carry.ts';
+import { CHANGED, carryNarration, chapterBasis, narrationNews, type NarrationDraft } from '../../plugin/src/core/carry.ts';
 import type { GitHubClient } from '../../plugin/src/core/github.ts';
 import { TourService } from '../../plugin/src/core/service.ts';
 import type { PrInfo } from '../../plugin/src/core/types.ts';
@@ -130,6 +130,48 @@ describe('carrying narration over to a new push', () => {
     expect(spanish.carried).toBeUndefined();
   });
 
+  it('gives the narrator what it wrote before for a chapter that changed, and marks only what is new', async () => {
+    const pr = fakePr({ changedFiles: 3, additions: 300, deletions: 200 });
+    const diffs = { current: diffOf(BASE, FIRST_PUSH) };
+    const { svc } = service(pr, diffs);
+    const first = await svc.prepare('acme/shop#7', { language: 'en' });
+    narrateAll(svc, first.tour.id);
+    const searchBefore = chapterOf(svc, first.tour.id, 'search/index.ts');
+    const before = svc.get(first.tour.id).narrations[searchBefore.id]!;
+    const firstSha = pr.headSha;
+
+    pr.headSha = 'c'.repeat(40);
+    diffs.current = diffOf(BASE, SECOND_PUSH);
+    const second = await svc.prepare('acme/shop#7');
+    expect(second.tour.previous).toEqual({ id: first.tour.id, headSha: firstSha });
+    const billing = chapterOf(svc, second.tour.id, 'billing/invoice.ts');
+    const search = chapterOf(svc, second.tour.id, 'search/index.ts');
+
+    // The chapter that changed starts from its old narration; the one that was kept does not need it.
+    const page = svc.chapter(second.tour.id, search.id).text;
+    expect(page).toContain(`Narration of the previous tour of this PR, at commit ${firstSha.slice(0, 7)} (its chapter ${searchBefore.id})`);
+    expect(page).toContain(`Title: ${before.title}`);
+    expect(page).toContain(`- ${before.points[0]!.text} [${CHANGED}]`);
+    expect(page).toMatch(/New or changed since \w+: H\d+/);
+    expect(svc.chapter(second.tour.id, billing.id).text).not.toContain('Narration of the previous tour');
+
+    const tests = (second.tour.tests ?? []).filter((t) => t.hunkIds.some((h) => search.hunkIds.includes(h)));
+    const result = svc.submitChapter(second.tour.id, search.id, {
+      title: before.title,
+      summary: before.summary,
+      points: [
+        { text: before.points[0]!.text, cites: search.hunkIds },
+        { text: 'Search now returns a new value too.', cites: search.hunkIds.slice(0, 1) },
+      ],
+      attention: 'normal',
+      tests: tests.map((t) => ({ test: t.id, checks: 'The search finds the invoice.' })),
+    });
+    expect(result.ok, JSON.stringify(result)).toBe(true);
+    expect(svc.get(second.tour.id).narrations[search.id]!.news).toEqual({ points: [1], reviewFocus: [], tests: tests.map((t) => t.id) });
+    // Kept narration is not new.
+    expect(svc.get(second.tour.id).narrations[billing.id]!.news).toBeUndefined();
+  });
+
   it('writes again a narration that names hunk, test or chapter ids in its words', async () => {
     const pr = fakePr({ changedFiles: 3, additions: 300, deletions: 200 });
     const diffs = { current: diffOf(BASE, FIRST_PUSH) };
@@ -156,5 +198,45 @@ describe('chapterBasis', () => {
   it('finds nothing to carry from a tour without narration', () => {
     const tour = { chapters: [], narrations: {}, tests: [], files: [] } as unknown as Parameters<typeof carryNarration>[0];
     expect(carryNarration(tour, new Map(), tour, new Map())).toEqual([]);
+  });
+});
+
+describe('narrationNews', () => {
+  const narration = {
+    title: 'Cool down after a 429',
+    summary: 'Every call waits after a 429.',
+    points: [
+      { text: 'The client waits  sixty seconds.', cites: ['H1'] },
+      { text: 'The worker retries the upload.', cites: ['H2'] },
+    ],
+    reviewFocus: [{ text: '**Lost uploads**: a crash drops the queue.', cites: ['H2'] }],
+    attention: 'normal' as const,
+    tests: [
+      { test: 'T1', checks: 'A 429 sets the cooldown.' },
+      { test: 'T2', checks: 'The upload is retried.', concern: 'Never waits.' },
+    ],
+    visual: { kind: 'table' as const, caption: 'Status and wait', columns: ['Status', 'Wait'], rows: [{ cells: ['429', '60 s'], cites: ['H1'] }] },
+    narratedAt: '2026-12-10T00:00:00.000Z',
+  };
+  const draft = (changes: Partial<typeof narration>): NarrationDraft => ({ fromChapterId: 'C2', narration: { ...narration, ...changes }, changed: [] });
+
+  it('marks nothing when the words are the same, whatever the citations and spacing', () => {
+    const moved = { ...narration, points: narration.points.map((p) => ({ ...p, text: p.text.replace(/\s+/g, ' '), cites: ['H9'] })) };
+    expect(narrationNews(draft({}), moved)).toEqual({ points: [], reviewFocus: [], tests: [] });
+  });
+
+  it('marks reworded sentences, test entries and diagrams, and a sentence that moved lists is not new', () => {
+    const old = draft({
+      summary: 'Calls wait after a 429.',
+      points: [narration.points[0]!, narration.reviewFocus[0]!],
+      reviewFocus: [],
+      tests: [{ test: 'T1', checks: 'A 429 sets the cooldown.' }, { test: CHANGED, checks: 'The upload is retried.', concern: 'Never waits.' }],
+      visual: { ...narration.visual, rows: [{ cells: ['429', '30 s'], cites: ['H1'] }] },
+    });
+    expect(narrationNews(old, narration)).toEqual({ summary: true, points: [1], reviewFocus: [], tests: ['T2'], visual: true });
+  });
+
+  it('marks the whole chapter when the previous tour had none of its files', () => {
+    expect(narrationNews(undefined, narration)).toEqual({ chapter: true, points: [], reviewFocus: [], tests: [] });
   });
 });

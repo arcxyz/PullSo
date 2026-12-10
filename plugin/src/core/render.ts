@@ -299,6 +299,8 @@ export function renderChapter(
   page = 1,
   pageLines = 700,
   sources: Map<string, string> = new Map(),
+  /** Lines shown on the first page after the header, such as the narration to start from. */
+  before: string[] = [],
 ): ChapterPage {
   const files = new Map(tour.files.map((f) => [f.id, f]));
   const hunks = chapter.hunkIds.map((id) => tour.hunks.find((h) => h.id === id)!).filter(Boolean);
@@ -329,7 +331,8 @@ export function renderChapter(
   const view = symbolView(tour);
   const calls = index === 1 ? renderCalls(tour, view, chapter) : [];
   const body = (pagesOfHunks[index - 1] ?? []).map((h) => renderHunk(tour, view, h, files.get(h.fileId), lines.get(h.id) ?? []));
-  return { text: [...header, '', ...(calls.length ? [calls.join('\n')] : []), ...(tests.length ? [tests.join('\n')] : []), ...body].join('\n\n').replace(/\n\n\n+/g, '\n\n'), page: index, pages };
+  const draft = index === 1 && before.length ? [before.join('\n')] : [];
+  return { text: [...header, '', ...draft, ...(calls.length ? [calls.join('\n')] : []), ...(tests.length ? [tests.join('\n')] : []), ...body].join('\n\n').replace(/\n\n\n+/g, '\n\n'), page: index, pages };
 }
 
 const MAX_CALLERS = 12;

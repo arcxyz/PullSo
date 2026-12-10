@@ -34,7 +34,7 @@ You are building a guided review tour of the pull request named in `$ARGUMENTS` 
 ## Notes
 
 - The tour runs on the user's Claude plan (their usage limits), not on an API key.
-- The web app keeps working while this Claude Code session is open; running `/pullso:tour` again on the same PR reuses the stored tour unless the PR has new commits. After new commits, chapters whose changes are the same keep their narration, and only the rest is written again.
+- The web app keeps working while this Claude Code session is open; running `/pullso:tour` again on the same PR reuses the stored tour unless the PR has new commits. After new commits, chapters whose changes are the same keep their narration; Claude corrects the others from what it wrote before, and the page marks what is new since then.
 - A PR's tour keeps its language. Running it again with another language (`/pullso:tour <url> en`) keeps the chapters and has the narration written again in that language.
 - The user sets the language of every tour in `/plugin`: PullSo in the Installed tab, then Configure.
 - By default, files that define and use each other share a chapter, and the rest go by folder. A PR's tour keeps how its chapters are cut: `/pullso:tour <url> by folder` builds them by folder instead, and the narration is written again.
