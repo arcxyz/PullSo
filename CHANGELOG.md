@@ -4,8 +4,6 @@ What changes for users in each version of PullSo. Claude Code gives you a new ve
 
 ## Unreleased
 
-- A changed CI workflow or agent configuration gets a card with what it can do now that it could not before: the events it runs on, token permissions, secrets and third-party actions of GitHub Actions; permission rules, hooks and MCP servers of Claude Code; the tools of skills and subagents. Risky changes, such as `pull_request_target` or an action not pinned to a commit, come first.
-
 ## 0.2.0 (2026-11-27)
 
 - PullSo now parses Go, Rust, Java, C#, Ruby, C, C++ and PowerShell too. Each change names the function, method, struct or class it is in, and uses are followed through packages, modules, namespaces, `use` and `using`, includes and `require`, so files that define and use each other share a chapter.
