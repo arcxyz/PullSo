@@ -160,6 +160,7 @@ In the languages PullSo parses (see [How it works](#how-it-works)):
 - A pull request too big to draw chapter by chapter is split into a few parts by what its chapters use of each other, and the overview shows how the parts connect. Claude names the parts.
 - A table shows which tests of the pull request reach each chapter.
 - The overview lists the API changes of the whole pull request: exported definitions removed, moved or declared differently. A removed one that changed code still uses comes first.
+- Each API change says what it does to code that uses it, worked out from the declarations before and after: **breaking** (removed, a new required parameter or member, a changed parameter), **only adds** (a new optional parameter or member), **compatible** (same signature, or accepts more than before) or **cannot judge** (a changed return type, a move to another file). The chapter outline shows the same mark next to each changed definition.
 - Claude can add one diagram or table to a chapter when it explains better than text, for example a sequence of calls. Each step cites the code. In a sequence, PullSo checks the steps against the calls it finds in the code: it marks each step as new, changed, removed or already there, links each function or class to its definition, and marks a step it cannot find in the code.
 
 <picture>

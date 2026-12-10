@@ -1,3 +1,4 @@
+import { apiVerdict, describeVerdict } from './api-levels.ts';
 import { describeDependencies } from './dependencies.ts';
 import { FLAG_LABEL } from './facts.ts';
 import { languageLabel } from './language.ts';
@@ -77,6 +78,8 @@ function hunkSymbolLines(tour: Tour, view: SymbolView, hunk: HunkMeta): string[]
     out.push(`changes: ${listed.join('; ')}${own.length > 8 ? `; and ${own.length - 8} more` : ''}`);
     for (const symbol of own) {
       if (symbol.change === 'declaration' && symbol.before && symbol.after) out.push(`  \`${symbol.qname}\` was: ${symbol.before}\n  now: ${symbol.after}`);
+      const verdict = symbol.change === 'added' ? undefined : apiVerdict(symbol, view.files.get(symbol.fileId)?.syntax);
+      if (verdict && verdict.level !== 'compatible') out.push(`  API, found by code: \`${symbol.qname}\` ${describeVerdict(verdict)}`);
     }
   }
   if (hunk.scope) out.push(`also changes: ${hunk.scope === 'imports' ? 'imports' : 'top-level code outside any definition'}`);

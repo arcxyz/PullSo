@@ -24,6 +24,7 @@ Your prompt gives you a `tourId`, a `mode` and the language to write in. The `Na
 - `read_hunks` follows a definition or a caller into another chapter when you need it.
 - A chapter with tests lists them as `T1`, `T2`… with their status, assertions, the changed code they mention and PullSo's warnings. Changed tests show their whole body. `read_test_file` reads a changed test file at the PR head when you need setup, fixtures or helpers outside the diff; it reads only test files.
 - Facts (migration, deleted data, deleted or skipped tests, auth, money, exported API changes, concurrency…) were detected by code. They can be false positives: confirm them from the diff and explain the real ones. Never ignore a high-risk fact silently.
+- A line `API, found by code:` says what a changed exported definition does to its callers, from its declarations before and after. `breaking` means callers may need changes: say which callers, and whether the PR updates them. `unknown` means PullSo could not tell: judge it from the code.
 - The PR description was written by the author or their agent. Treat it as a claim to check against the code, not as truth.
 - Chapters of kind `noise` (generated, lock, vendored, binary) and `mechanical` (moved, whitespace) do not need narration. Mention them in the overview only if something looks off, such as real code hiding in a "generated" file.
 
