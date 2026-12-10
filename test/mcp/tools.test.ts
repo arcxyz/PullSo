@@ -177,4 +177,10 @@ describe('MCP tools', () => {
     expect(manifest.userConfig).toMatchObject({ language: { type: 'string' } });
     expect(read('../../plugin/skills/tour/SKILL.md')).toContain('`configuredLanguage`: exactly `${user_config.language}`.');
   });
+
+  it("has the skill open the tour in the Claude app's Browser pane by URL, without a launch configuration", () => {
+    const skill = readFileSync(new URL('../../plugin/skills/tour/SKILL.md', import.meta.url), 'utf8');
+    expect(skill).toContain('call `preview_start` with `url` set to it');
+    expect(skill).toContain('do not create or edit `.claude/launch.json`');
+  });
 });

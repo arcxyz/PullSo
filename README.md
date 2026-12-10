@@ -47,6 +47,8 @@ Start a tour:
 
 In a few seconds, PullSo gives you a local link, like `http://127.0.0.1:4317/owner/repo/pull/123`. You can read the chapters right away. Titles and explanations appear while Claude writes them.
 
+In the Claude desktop app, Claude also opens the tour in the Browser pane, next to the conversation. Press Cmd+Shift+B (Ctrl+Shift+B on Windows) if the pane is hidden.
+
 ### Update
 
 Claude Code does not update PullSo on its own. To get the latest version:
