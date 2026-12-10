@@ -6,9 +6,11 @@ import { join } from 'node:path';
 import { HtmlValidate } from 'html-validate';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildTour, TourStore, UI_STRINGS } from '../../plugin/src/core/index.ts';
+import { schemaReports } from '../../plugin/src/core/schema/index.ts';
 import { createApp } from '../../plugin/src/server/index.ts';
 import { demoTour, narrateFirstChapter } from '../fixtures/demo-tour.ts';
 import { docsFileBytes, docsHeadFile, docsTour } from '../fixtures/docs-tour.ts';
+import { DRIZZLE_MIGRATION, drizzleTour } from '../fixtures/drizzle-tour.ts';
 import { schemaTour } from '../fixtures/schema-tour.ts';
 import { codeLines, diffOf, fakePr } from '../helpers.ts';
 
@@ -25,9 +27,37 @@ const get = async (path: string) => (await app.request(path)).text();
 const docs = docsTour();
 store.save(docs);
 const docsApp = createApp({ store, headFile: docsHeadFile, fileBytes: docsFileBytes });
-// A third with a Prisma schema and its migration.
-const schema = schemaTour();
+// A third with a Prisma schema and its migration, a fourth with Drizzle tables and theirs.
+const schema = await schemaTour();
 store.save(schema);
+const drizzle = await drizzleTour();
+store.save(drizzle);
+// And a fifth adds a Laravel migration, read from its statements alone.
+const laravelPrepared = buildTour({
+  pr: fakePr({ number: 54, url: 'https://github.com/acme/shop/pull/54', title: 'Add phone numbers' }),
+  diff: diffOf(
+    {},
+    {
+      'database/migrations/2026_12_01_add_phone.php': `<?php
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::table('users', function (Blueprint $table) {
+            $table->string('phone', 20);
+            $table->dropColumn('fax');
+        });
+        DB::statement('CREATE TRIGGER users_touch BEFORE UPDATE ON users FOR EACH ROW EXECUTE FUNCTION touch()');
+    }
+};
+`,
+    },
+  ),
+  source: 'api',
+});
+laravelPrepared.tour.schemas = await schemaReports(laravelPrepared.tour, laravelPrepared.lines, async () => undefined);
+store.save(laravelPrepared);
 
 afterAll(() => {
   store.close();
@@ -113,6 +143,35 @@ describe('the data model', () => {
     const page = await get(schemaPr);
     expect(page).toContain(`<a href="${schemaPr}/${chapter.id}#file-${file.id}"><code>prisma/schema.prisma</code></a>`);
     expect(page).toContain('<h2>Data model</h2>');
+  });
+
+  const drizzlePr = '/acme/shop/pull/53';
+  const drizzleChapter = drizzle.tour.chapters.find((c) => c.hunkIds.some((id) => drizzle.tour.hunks.find((h) => h.id === id)!.path === DRIZZLE_MIGRATION))!;
+  const laravelPr = '/acme/shop/pull/54';
+
+  it.each([drizzlePr, `${drizzlePr}/${drizzleChapter.id}`, laravelPr, `${laravelPr}/C1`])('%s is valid HTML', async (path) => {
+    expect(await validate(await get(path))).toEqual([]);
+  });
+
+  /** The data model card of a page. */
+  const cardOf = (page: string) => page.slice(page.indexOf('<div class="deps schema">'), page.indexOf('</div>\n    \n', page.indexOf('<div class="deps schema">')));
+
+  it('shows above a Drizzle migration what its snapshots say changed', async () => {
+    const card = cardOf(await get(`${drizzlePr}/${drizzleChapter.id}`));
+    expect(card).toContain('<span class="muted">0003_teams.sql</span>');
+    expect(card).toContain('1 new table · 1 table changed · 1 enum changed');
+    expect(card).toContain('Compared from Drizzle’s snapshots before and after the migration <code>0003_teams.sql</code>');
+    expect(card).toMatch(/<code class="deps-name">team_id<\/code>\s*<code class="deps-versions">→ teams\(id\)<\/code>\s*<span class="deps-kind">relation · new<\/span>/);
+    expect(card).toMatch(/<code class="deps-versions">UNIQUE users_email_unique \(email\)<\/code>\s*<span class="deps-kind">index · new<\/span>\s*<span class="tag tag-warn">new unique rule<\/span>/);
+  });
+
+  it('says when a migration was read from its statements alone, and what it did not read', async () => {
+    const page = await get(`${laravelPr}/C1`);
+    const card = cardOf(page);
+    expect(card).toContain('Read from the migration’s statements alone: PullSo takes every table it does not create to hold rows already.');
+    expect(card).toMatch(/<code class="deps-name">phone<\/code>\s*<code class="deps-versions">string\(&#39;phone&#39;, 20\)<\/code>\s*<span class="deps-kind">new<\/span>\s*<span class="tag tag-warn">required, no default<\/span>/);
+    expect(page).toContain('Not read by PullSo: <code>CREATE TRIGGER users_touch BEFORE UPDATE</code>');
+    expect(card).not.toContain('fields unchanged');
   });
 });
 

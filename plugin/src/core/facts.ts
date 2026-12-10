@@ -47,6 +47,22 @@ function firstMatches(lines: string[], re: RegExp, max = 3): string[] {
 
 /** A database schema that migrations are made from: a change to it changes the tables. */
 const SCHEMA_PATH = /\.prisma$/i;
+/** Drizzle declares tables in TypeScript: `pgTable('users', { email: text('email').notNull() })`. */
+const DRIZZLE_TABLE = /\b(pg|mysql|sqlite|singlestore)(Table|Enum|View|MaterializedView|Schema)\s*\(/;
+const DRIZZLE_COLUMN = /\b\w+\(\s*["'`]\w+["'`][^)]*\)(\.\w+\([^)]*\))*\.(notNull|primaryKey|unique|references|default|defaultNow|defaultRandom|\$defaultFn|\$onUpdate|array)\(/;
+const DB_PATH = /(^|\/)(schemas?|db|database|drizzle|tables?|models?)(\/|\.|[-_])/i;
+
+/**
+ * Whether a hunk changes Drizzle tables: it sits in a `pgTable(…)` (or MySQL, SQLite,
+ * SingleStore) declaration, or changes column builders in a file of the database code.
+ */
+export function isDrizzleSchemaHunk(hunk: Pick<Hunk, 'lines' | 'path'> & { context?: string }): boolean {
+  if (!/\.(m|c)?[jt]sx?$/.test(hunk.path)) return false;
+  const changed = hunk.lines.filter((l) => l[0] === '+' || l[0] === '-');
+  if (!changed.length) return false;
+  if (DRIZZLE_TABLE.test(hunk.context ?? '') || changed.some((l) => DRIZZLE_TABLE.test(l))) return true;
+  return DB_PATH.test(hunk.path) && changed.some((l) => DRIZZLE_COLUMN.test(l)) && hunk.lines.some((l) => DRIZZLE_TABLE.test(l) || DRIZZLE_COLUMN.test(l));
+}
 const MIGRATION_PATH = /(^|\/)(migrations?|migrate|schema-migrations|alembic\/versions|db\/migrate)\/|\.sql$/i;
 const DATA_DELETION = /\b(DROP\s+(?:TABLE|COLUMN|INDEX|SCHEMA|DATABASE|TYPE)|TRUNCATE(?:\s+TABLE)?|DELETE\s+FROM|ALTER\s+TABLE\s+\S+\s+DROP)\b|\.(dropTable|dropColumn|deleteMany|truncate)\(/i;
 const SECURITY_PATH = /(^|\/)[^/]*(auth|permission|rbac|acl|security|crypto|session|oauth|jwt|csrf|secret|credential|policy|policies)[^/]*(\/|\.)/i;
@@ -204,7 +220,7 @@ function expectedPartDiffers(before: string, after: string): boolean {
 const noted = (kind: FlagKind, note: Label): Flag => ({ kind, detail: formatLabel(note), note });
 
 /** Facts about a single hunk, from its path, its file and its changed lines. */
-export function hunkFlags(hunk: Pick<Hunk, 'lines' | 'path'>, file: Pick<FileChange, 'category' | 'status' | 'path'>): Flag[] {
+export function hunkFlags(hunk: Pick<Hunk, 'lines' | 'path'> & { context?: string }, file: Pick<FileChange, 'category' | 'status' | 'path'>): Flag[] {
   const flags: Flag[] = [];
   const plus = added(hunk);
   const minus = removed(hunk);
@@ -212,7 +228,7 @@ export function hunkFlags(hunk: Pick<Hunk, 'lines' | 'path'>, file: Pick<FileCha
   const path = file.path;
 
   if (MIGRATION_PATH.test(path)) flags.push(noted('migration', label('fact.migrationFile', { file: path.split('/').pop()! })));
-  else if (SCHEMA_PATH.test(path)) flags.push(noted('migration', label('fact.schemaFile', { file: path.split('/').pop()! })));
+  else if (SCHEMA_PATH.test(path) || (file.category === 'code' && isDrizzleSchemaHunk(hunk))) flags.push(noted('migration', label('fact.schemaFile', { file: path.split('/').pop()! })));
 
   if (file.category !== 'test' && file.category !== 'docs') {
     const deletions = firstMatches(plus, DATA_DELETION);

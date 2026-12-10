@@ -1,5 +1,6 @@
 import { languageOf } from './classify.ts';
 import { riskOf } from './facts.ts';
+import { DRIZZLE_SNAPSHOT } from './schema/drizzle.ts';
 import type { Chapter, ChapterKind, FileCategory, FileChange, Grouping, Hunk, RiskLevel, SymbolUse, TourSymbol, UseKind } from './types.ts';
 import { formatLabel, label, UI_STRINGS, type Label, type UiKey } from './ui-strings.ts';
 
@@ -81,12 +82,32 @@ function testSubjectPath(testPath: string, codeByStem: Map<string, string[]>): s
 const PRISMA_MIGRATION = /^(.*?)\/?migrations\/[^/]+\/migration\.sql$/;
 
 /**
- * Folder a file is packed in: its own; for a test, the folder of the code it tests; for a
- * Prisma migration, the folder of its schema, so the two read as one change of the data model.
+ * Drizzle's migrations and the TypeScript tables they are generated from (the hunks flagged as
+ * a database schema), as pairs of paths that read as one change of the data model.
  */
-function packDir(file: FileChange, codeByStem: Map<string, string[]>): string {
+function dataModelPairs(files: readonly FileChange[], hunks: readonly Hunk[]): Array<[string, string]> {
+  // Prisma keeps its migrations next to the schema.
+  const prisma = files.filter((f) => /\.prisma$/i.test(f.path));
+  const pairs = files.flatMap((f) => {
+    const folder = PRISMA_MIGRATION.exec(f.path)?.[1];
+    return folder === undefined ? [] : prisma.filter((p) => dirOf(p.path) === folder).map((p): [string, string] => [f.path, p.path]);
+  });
+  const folders = new Set(files.flatMap((f) => (f.status === 'added' || f.status === 'renamed' ? (DRIZZLE_SNAPSHOT.exec(f.path)?.slice(1, 2) ?? []) : [])));
+  if (!folders.size) return pairs;
+  const migrations = files.filter((f) => /\.sql$/i.test(f.path) && [...folders].some((dir) => f.path.startsWith(dir) && !f.path.slice(dir.length).includes('/'))).map((f) => f.path);
+  const schemas = [...new Set(hunks.filter((h) => /\.(m|c)?[jt]sx?$/.test(h.path) && h.flags.some((f) => f.kind === 'migration')).map((h) => h.path))];
+  return [...pairs, ...migrations.flatMap((migration) => schemas.map((schema): [string, string] => [migration, schema]))];
+}
+
+/**
+ * Folder a file is packed in: its own; for a test, the folder of the code it tests; for a
+ * migration, the folder of its schema, so the two read as one change of the data model.
+ */
+function packDir(file: FileChange, codeByStem: Map<string, string[]>, schemaDir: ReadonlyMap<string, string>): string {
   const migration = PRISMA_MIGRATION.exec(file.path);
   if (migration) return migration[1]!;
+  const schema = schemaDir.get(file.path);
+  if (schema !== undefined) return schema;
   if (file.category !== 'test') return dirOf(file.path);
   const subject = testSubjectPath(file.path, codeByStem);
   return subject ? dirOf(subject) : dirOf(file.path);
@@ -299,7 +320,13 @@ const USE_WEIGHT: Record<UseKind, number> = { inheritance: 3, call: 2, type: 1.5
  * use. Links join files strongest first while the chapter fits in CHAPTER_MAX, and high-risk
  * files only join each other. Files no link joins are packed by folder, as usual.
  */
-function symbolGroups(entries: ReadonlyArray<{ hunk: Hunk; dir: string }>, uses: readonly SymbolUse[], symbols: readonly TourSymbol[], packingRisk: PackingRisk): Group[] {
+function symbolGroups(
+  entries: ReadonlyArray<{ hunk: Hunk; dir: string }>,
+  uses: readonly SymbolUse[],
+  symbols: readonly TourSymbol[],
+  packingRisk: PackingRisk,
+  pairs: ReadonlyArray<readonly [string, string]> = [],
+): Group[] {
   const byFile = new Map<string, { dir: string; hunks: Hunk[] }>();
   for (const { hunk, dir } of entries) {
     const file = byFile.get(hunk.path) ?? { dir, hunks: [] };
@@ -344,6 +371,15 @@ function symbolGroups(entries: ReadonlyArray<{ hunk: Hunk; dir: string }>, uses:
     for (const [name, weight] of link.names) own.set(name, (own.get(name) ?? 0) + weight);
     names.set(root, own);
   };
+  // A schema and its migration first: one change of the data model, whatever else uses the tables.
+  for (const [a, b] of pairs) {
+    if (!byFile.has(a) || !byFile.has(b)) continue;
+    const [ra, rb] = [find(a), find(b)];
+    if (ra === rb || lines.get(ra)! + lines.get(rb)! > CHAPTER_MAX) continue;
+    parent.set(rb, ra);
+    risk.set(ra, RISK_RANK[risk.get(rb)!] > RISK_RANK[risk.get(ra)!] ? risk.get(rb)! : risk.get(ra)!);
+    lines.set(ra, lines.get(ra)! + lines.get(rb)!);
+  }
   for (const link of [...links.values()].sort((x, y) => y.weight - x.weight || x.a.localeCompare(y.a) || x.b.localeCompare(y.b))) {
     const [a, b] = [find(link.a), find(link.b)];
     if (a === b) {
@@ -487,6 +523,9 @@ export function buildChapters(files: FileChange[], hunks: Hunk[], uses: readonly
     return theirs && RISK_RANK[theirs] > RISK_RANK[own] ? theirs : own;
   };
 
+  const pairs = dataModelPairs(files, hunks);
+  // In folders, a migration goes where its schema is.
+  const schemaDir = new Map(pairs.map(([migration, schema]) => [migration, dirOf(schema)]));
   const root = newNode('');
   const mechanical: Hunk[] = [];
   const whitespace: Hunk[] = [];
@@ -503,14 +542,14 @@ export function buildChapters(files: FileChange[], hunks: Hunk[], uses: readonly
     else if (hunk.kind === 'whitespace') whitespace.push(hunk);
     else if (hunk.kind === 'comments') commentOnly.push(hunk);
     else {
-      const dir = packDir(file, codeByStem);
+      const dir = packDir(file, codeByStem, schemaDir);
       insert(root, dir, file.path, hunk);
       changes.push({ hunk, dir });
     }
   }
 
   const changeGroups =
-    root.lines === 0 ? [] : grouping === 'symbols' && uses.length ? symbolGroups(changes, uses, symbols, packingRisk) : mergeAcross(pack(root, packingRisk));
+    root.lines === 0 ? [] : grouping === 'symbols' && uses.length ? symbolGroups(changes, uses, symbols, packingRisk, pairs) : mergeAcross(pack(root, packingRisk));
   const ranked = changeGroups.map((group) => {
     const kind = chapterKind(group.hunks, filesById);
     return { ...group, kind, risk: chapterRisk(kind, group.hunks), title: autoTitle(group.hunks) };
@@ -529,7 +568,11 @@ export function buildChapters(files: FileChange[], hunks: Hunk[], uses: readonly
   const drafts: Array<Omit<Chapter, 'id'>> = order.map((index) => {
     const group = ranked[index]!;
     const paired = group.hunks.some((h) => filesById.get(h.fileId)?.category === 'test') && group.kind === 'change';
-    const why = paired ? [group.why, label('reason.testsPaired')] : [group.why];
+    // A schema with its migration reads as one change of the data model, however it was grouped.
+    const paths = new Set(group.hunks.map((h) => h.path));
+    const dataModel = pairs.some(([migration, schema]) => paths.has(migration) && paths.has(schema));
+    const first = dataModel ? label('reason.dataModel') : group.why;
+    const why = paired ? [first, label('reason.testsPaired')] : [first];
     return {
       kind: group.kind,
       autoTitle: group.title.text,

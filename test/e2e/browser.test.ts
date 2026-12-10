@@ -39,7 +39,7 @@ beforeAll(async () => {
   store.save(ordersPrepared);
   orders = ordersPrepared.tour;
   store.save(partsTour());
-  const schemaPrepared = schemaTour();
+  const schemaPrepared = await schemaTour();
   store.save(schemaPrepared);
   schema = schemaPrepared.tour;
   const billingPrepared = await symbolsTour();

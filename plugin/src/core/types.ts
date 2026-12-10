@@ -491,33 +491,55 @@ export interface DependencyReport {
 }
 
 /** Why PullSo asks the reviewer to look at a change of the data model. */
-export type SchemaRisk = 'drops-data' | 'required-no-default' | 'now-required' | 'type-changed' | 'new-unique' | 'enum-value-removed';
+export type SchemaRisk =
+  | 'drops-data'
+  | 'required-no-default'
+  | 'now-required'
+  | 'type-changed'
+  | 'redefined'
+  | 'new-unique'
+  | 'new-rule'
+  | 'enum-value-removed';
 
-/** A table, column, relation, index, enum or enum value a schema change adds, removes or changes. */
+/** A table, column, relation, index, enum, enum value or write of rows that a schema change adds, removes or changes. */
 export interface SchemaChange {
-  aspect: 'model' | 'field' | 'relation' | 'index' | 'enum' | 'enum-value';
+  aspect: 'model' | 'field' | 'relation' | 'index' | 'enum' | 'enum-value' | 'data';
   change: 'added' | 'removed' | 'changed';
-  /** The model (table) or enum it belongs to, or that it is. */
+  /** The model (table) or enum it belongs to, or that it is; empty for an index dropped by name alone. */
   model: string;
-  /** The field, the index as written, or the enum value; absent for the model or enum itself. */
+  /** The field, the index as written, the enum value, or the statement that writes rows (UPDATE); absent for the model or enum itself. */
   name?: string;
-  /** How it is declared before and after: "String? @unique", or the model's name and table. */
+  /** How it is declared before and after: "String? @unique", or the model's name and table. A table SQLite copies to change it is "rebuilt". */
   from?: string;
   to?: string;
   /** Set when the change needs a careful look for the data already stored, found by code. */
   risk?: SchemaRisk;
 }
 
-/** What one changed schema file does to the data model. */
+/** Where a data model report comes from. */
+export type SchemaSource = 'prisma' | 'drizzle' | 'sql' | 'laravel' | 'kysely';
+
+/** What one changed schema file or migration does to the data model. */
 export interface SchemaReport {
+  /** The file the card stands above: the schema, the first migration of a Drizzle change, or the migration itself. */
   fileId: string;
   path: string;
-  kind: 'prisma';
+  kind: SchemaSource;
+  /**
+   * `versions`: the tables before and after were compared (a schema file, Drizzle snapshots,
+   * a schema dump). `statements`: only the migration's statements were read, so tables it does
+   * not create are taken to hold rows.
+   */
+  basis: 'versions' | 'statements';
   changes: SchemaChange[];
   /** Fields the PR leaves as they were, by changed model. */
   unchanged: Record<string, number>;
   /** Migration files the PR adds next to the schema. */
   migrations: string[];
+  /** Statements PullSo did not turn into changes (functions, triggers, policies), by their first words. */
+  skipped?: string[];
+  /** An existing migration was edited: databases that already ran it do not get the change. */
+  edited?: boolean;
   /** Why the file could not be compared, when it could not. */
   error?: string;
 }

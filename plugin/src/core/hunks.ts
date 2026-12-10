@@ -197,7 +197,7 @@ export function buildHunks(input: BuildInput): BuiltHunks {
     else if (!noise && !empty && isWhitespaceOnly(parsed)) kind = 'whitespace';
     const comments = noise ? undefined : hunkComments(file.language, parsed.lines);
     if (kind === 'change' && comments && isCommentOnly(parsed.lines, comments)) kind = 'comments';
-    const flags = noise ? [] : hunkFlags({ lines: parsed.lines, path: file.path }, file);
+    const flags = noise ? [] : hunkFlags({ lines: parsed.lines, path: file.path, context: parsed.context }, file);
     if (comments?.commentedCode.length) {
       const note = label('fact.commentedOut', { count: comments.commentedCode.length });
       flags.push({ kind: 'commented-out-code', detail: formatLabel(note), note });

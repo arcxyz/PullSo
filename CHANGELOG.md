@@ -4,7 +4,7 @@ What changes for users in each version of PullSo. Claude Code gives you a new ve
 
 ## Unreleased
 
-- A changed Prisma schema shows its tables, columns, relations and enums before and after, in the same chapter as its migration, with a warning on each change that puts stored rows at risk.
+- A change to the database shows as the tables, columns, relations and enums it adds, removes or changes, with a warning on each change that puts stored rows at risk. PullSo compares a Prisma schema or Drizzle's snapshots before and after, and reads SQL, Laravel and Kysely migrations statement by statement. A schema and its migration share a chapter.
 
 ## 0.2.0 (2026-11-27)
 

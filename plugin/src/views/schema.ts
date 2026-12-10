@@ -1,6 +1,6 @@
-// What a changed schema file does to the data model: a card above the file's diff with one
-// box per table or enum the PR touches, and a line per file in the overview. The changes
-// come from core/schema.ts.
+// What a changed schema file or migration does to the data model: a card above the file's
+// diff with one box per table or enum the PR touches, and a line per file in the overview.
+// The changes come from core/schema/.
 import type { SchemaChange, SchemaReport } from '../core/types.ts';
 import { empty, html } from './html.ts';
 import type { Texts } from './texts.ts';
@@ -47,6 +47,8 @@ export function schemaSummary(texts: Texts, report: SchemaReport): string {
 
 /** Tables shown before "Show more". */
 const SCHEMA_BOXES = 8;
+/** Statements PullSo did not read, listed by their first words. */
+const SKIPPED_SHOWN = 5;
 
 /**
  * The tables and enums the PR adds, removes or changes, each with the columns, relations,
@@ -66,21 +68,32 @@ export function schemaCard(texts: Texts, report: SchemaReport) {
         : change.aspect === 'relation'
           ? target(change.to ?? change.from)
           : (change.to ?? change.from);
-    const aspect = change.aspect === 'field' ? '' : t(`schema.aspect.${change.aspect as 'relation' | 'index' | 'enum-value'}`);
+    const aspect = change.aspect === 'field' ? '' : t(`schema.aspect.${change.aspect as 'relation' | 'index' | 'enum-value' | 'data'}`);
     return html`<li data-kind="${change.change}">
       ${change.aspect === 'index' ? html`<code class="deps-versions">${change.name}</code>` : html`<code class="deps-name">${change.name}</code>`}
       ${value ? html`<code class="deps-versions">${value}</code>` : empty}
-      ${aspect || !inNew ? html`<span class="deps-kind">${[aspect, inNew ? '' : t(`schema.change.${change.change}`)].filter(Boolean).join(' · ')}</span>` : empty}
+      ${aspect || !inNew ? html`<span class="deps-kind">${[aspect, inNew || change.aspect === 'data' ? '' : t(`schema.change.${change.change}`)].filter(Boolean).join(' · ')}</span>` : empty}
       ${change.risk ? html`<span class="tag tag-warn">${t(`schema.risk.${change.risk}`)}</span>` : empty}
     </li>`;
   };
   const box = (item: Box) => {
-    const kind = item.enum ? t(`schema.enum.${item.change}`) : t(`schema.model.${item.change}`);
+    // SQLite rebuilds a table by copying it; a table dropped and created again loses its rows.
+    const own = item.enum ? undefined : item.own?.to;
+    const view = !item.enum && (item.own?.to === 'view' || item.own?.from === 'view') && item.change !== 'changed';
+    const kind = item.enum
+      ? t(`schema.enum.${item.change}`)
+      : own === 'rebuilt'
+        ? t('schema.rebuilt')
+        : own === 'recreated'
+          ? t('schema.recreated')
+          : view
+            ? t(`schema.view.${item.change as 'added' | 'removed'}`)
+            : t(`schema.model.${item.change}`);
     const renamed = item.own?.change === 'changed' && item.own.from ? t('schema.renamed', { from: item.own.from }) : '';
     const unchanged = item.enum ? 0 : (report.unchanged[item.name] ?? 0);
     const removedWhole = item.change === 'removed';
     return html`<section class="schema-box" data-kind="${item.change}">
-      <p class="schema-name"><code>${item.name}</code> <span class="deps-kind">${kind}${renamed ? html` · ${renamed}` : empty}</span>
+      <p class="schema-name">${item.name ? html`<code>${item.name}</code>` : html`<span>${t('schema.noTable')}</span>`} <span class="deps-kind">${item.name ? kind : ''}${renamed ? html` · ${renamed}` : empty}</span>
         ${item.own?.risk ? html`<span class="tag tag-warn">${t(`schema.risk.${item.own.risk}`)}</span>` : empty}</p>
       ${item.rows.length ? html`<ul class="deps-list">${item.rows.map((r) => row(r, item.change === 'added'))}</ul>` : empty}
       ${item.enum && item.change !== 'changed' && !item.rows.length ? html`<p class="deps-versions">${item.own?.to ?? item.own?.from ?? ''}</p>` : empty}
@@ -89,21 +102,35 @@ export function schemaCard(texts: Texts, report: SchemaReport) {
   };
   const all = boxes(report);
   const rest = all.slice(SCHEMA_BOXES);
+  const skipped = report.skipped ?? [];
+  // Where the changes come from: the schema next to its migrations, snapshots, or a migration's statements.
+  const basis =
+    report.kind === 'prisma'
+      ? report.changes.length
+        ? report.migrations.length
+          ? html`<p class="muted">${t('schema.migrations', { count: report.migrations.length })} ${report.migrations.map((path, i) => html`${i ? ', ' : ''}<code>${path.split('/').slice(-2).join('/')}</code>`)}</p>`
+          : html`<p class="muted">${t('schema.noMigration')}</p>`
+        : empty
+      : report.kind === 'drizzle'
+        ? html`<p class="muted">${t('schema.basis.drizzle', { count: report.migrations.length })} ${report.migrations.map((path, i) => html`${i ? ', ' : ''}<code>${baseName(path)}</code>`)}</p>`
+        : report.basis === 'statements'
+          ? html`<p class="muted">${t('schema.basis.statements')}</p>`
+          : empty;
   return html`<div class="deps schema">
     <p class="deps-head"><strong>${t('schema.title')}</strong> <span class="muted">${baseName(report.path)}</span></p>
     <p>${schemaSummary(texts, report)}</p>
+    ${report.edited ? html`<p class="deps-risky">${t('schema.edited')}</p>` : empty}
     ${risky ? html`<p class="deps-risky">${t('schema.risky', { count: risky })}</p>` : empty}
-    ${report.changes.length
-      ? report.migrations.length
-        ? html`<p class="muted">${t('schema.migrations', { count: report.migrations.length })} ${report.migrations.map((path, i) => html`${i ? ', ' : ''}<code>${path.split('/').slice(-2).join('/')}</code>`)}</p>`
-        : html`<p class="muted">${t('schema.noMigration')}</p>`
-      : empty}
+    ${basis}
     ${all.length ? html`<div class="schema-boxes">${all.slice(0, SCHEMA_BOXES).map(box)}</div>` : empty}
     ${rest.length
       ? html`<details>
           <summary>${t('schema.more', { count: rest.length })}</summary>
           <div class="schema-boxes">${rest.map(box)}</div>
         </details>`
+      : empty}
+    ${skipped.length
+      ? html`<p class="muted">${t('schema.skipped')} ${skipped.slice(0, SKIPPED_SHOWN).map((text, i) => html`${i ? ', ' : ''}<code>${text}</code>`)}${skipped.length > SKIPPED_SHOWN ? html` ${t('schema.skippedMore', { count: skipped.length - SKIPPED_SHOWN })}` : empty}</p>`
       : empty}
   </div>`;
 }

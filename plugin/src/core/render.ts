@@ -1,5 +1,5 @@
 import { describeDependencies } from './dependencies.ts';
-import { describeSchema } from './schema.ts';
+import { describeSchema } from './schema/index.ts';
 import { FLAG_LABEL } from './facts.ts';
 import { languageLabel } from './language.ts';
 import { partName, type ChapterParts } from './parts.ts';
@@ -154,7 +154,7 @@ export function renderIndex(tour: Tour, page = 1, maxChars = 30_000, parts?: Cha
     for (const report of tour.dependencies) out.push(...describeDependencies(report));
   }
   if (tour.schemas?.length) {
-    out.push('The data model, read from the changed schema files by code (the reader sees it as tables above each file; explain every change marked LOOK and how the migration handles the rows already stored, or say why it is safe):');
+    out.push('The data model, read by code from the changed schema files and migrations (the reader sees it as tables above each file; explain every change marked LOOK and how the migration handles the rows already stored, or say why it is safe):');
     for (const report of tour.schemas) out.push(...describeSchema(report));
   }
   out.push('');

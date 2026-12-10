@@ -1,7 +1,7 @@
 // A PR that changes a Prisma schema and adds its migration: a new table, a dropped column, a
 // column that becomes required, a new required column with no default, a changed type, a new
 // unique column, a changed relation, a new index and an enum that loses a value.
-import { schemaReports } from '../../plugin/src/core/schema.ts';
+import { schemaReports } from '../../plugin/src/core/schema/index.ts';
 import { buildTour } from '../../plugin/src/core/tour.ts';
 import type { PreparedTour } from '../../plugin/src/core/types.ts';
 import { diffOf, fakePr } from '../helpers.ts';
@@ -68,7 +68,7 @@ model Order {
   total     Decimal
   note      String?
   currency  String
-  reference String?     @unique
+  reference String      @unique @default("")
 
   @@index([userId, status])
 }
@@ -93,7 +93,7 @@ ALTER COLUMN "name" SET NOT NULL;
 
 -- AlterTable
 ALTER TABLE "Order" ADD COLUMN "currency" TEXT NOT NULL,
-ADD COLUMN "reference" TEXT,
+ADD COLUMN "reference" TEXT NOT NULL DEFAULT '',
 ALTER COLUMN "total" SET DATA TYPE DECIMAL(65,30);
 
 -- CreateTable
@@ -121,7 +121,7 @@ export function findCoupon(db: { coupon: { findUnique(args: unknown): Promise<un
 export const SCHEMA_PR = 52;
 
 /** The schema PR: built like prepare() does, with its data model compared. */
-export function schemaTour(): PreparedTour {
+export async function schemaTour(): Promise<PreparedTour> {
   const prepared = buildTour({
     pr: fakePr({
       number: SCHEMA_PR,
@@ -136,7 +136,7 @@ export function schemaTour(): PreparedTour {
     diff: diffOf(base, head),
     source: 'api',
   });
-  const schemas = schemaReports(prepared.tour, prepared.lines, new Map([[SCHEMA, head[SCHEMA]!]]));
+  const schemas = await schemaReports(prepared.tour, prepared.lines, async (path, side) => (side === 'head' ? head : base)[path]);
   if (schemas.length) prepared.tour.schemas = schemas;
   return prepared;
 }
