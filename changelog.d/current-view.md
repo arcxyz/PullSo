@@ -1,0 +1,1 @@
+- Ask Claude about the change you are reading in a tour without naming it: PullSo tells Claude which page and which change you have open.
