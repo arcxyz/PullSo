@@ -4,8 +4,6 @@ What changes for users in each version of PullSo. Claude Code gives you a new ve
 
 ## Unreleased
 
-- Each API change in the overview and the chapter outline now says what it does to code that uses it: breaking, only adds, compatible, or cannot judge, with the reason, such as a new required parameter.
-
 ## 0.2.0 (2026-11-27)
 
 - PullSo now parses Go, Rust, Java, C#, Ruby, C, C++ and PowerShell too. Each change names the function, method, struct or class it is in, and uses are followed through packages, modules, namespaces, `use` and `using`, includes and `require`, so files that define and use each other share a chapter.
