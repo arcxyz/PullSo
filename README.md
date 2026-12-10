@@ -107,7 +107,7 @@ Each chapter starts with one sentence: what changes and why it matters. Then com
 | `v` | Mark the file at the top as seen |
 | `?` | Show all shortcuts |
 
-Run the command again on the same pull request to open its tour. After new commits, PullSo builds a new tour. It keeps your marks on everything the new commits did not touch.
+Run the command again on the same pull request to open its tour. After new commits, PullSo builds a new tour. It keeps your marks on everything the new commits did not touch, and chapters whose changes are the same keep their explanations, so Claude writes only the rest again.
 
 The same tour on a phone:
 

@@ -320,6 +320,11 @@ export interface ChapterNarration {
   /** At most one diagram or table, when it replaces points the reader would have to put together. */
   visual?: Visual;
   narratedAt: string;
+  /**
+   * Set when the narration was written for an earlier tour of the same PR, whose chapter had
+   * exactly the same hunks, and kept after new commits: that tour's id.
+   */
+  carriedFrom?: string;
 }
 
 /** Calls or messages that cross files, in order, drawn as a sequence diagram with a list beside it. */
@@ -442,6 +447,8 @@ export interface Tour {
   grouping?: 'folders';
   /** Who wrote the narration, e.g. "claude-code" or "anthropic-api". */
   narrator?: string;
+  /** Version of the PullSo whose narration rules the narration follows. Narration carries over to a newer tour only with the same version. */
+  narratorVersion?: string;
   /** Test cases the PR adds, changes or removes, in file order. */
   tests?: TestCase[];
   /** Ids of changed code files that no test in the PR mentions, imports or sits next to. */

@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events';
+import { carryNarration } from './carry.ts';
 import { dependencyReports, lockfilesOf, MAX_LOCKFILE_BYTES } from './dependencies.ts';
 import { gitShow, gitShowBytes, gitShowMany } from './git.ts';
 import { GitHubClient, resolveGitHubAuth } from './github.ts';
@@ -28,6 +29,11 @@ export interface TourServiceOptions {
   client?: GitHubClient;
   /** Who writes the narration through this service, stored on the tour. */
   narrator?: string;
+  /**
+   * Version of the PullSo whose narration rules the narrator follows, stored on the tour. A
+   * chapter's narration carries over to the tour of a later push only from the same version.
+   */
+  narratorVersion?: string;
   log?: (message: string) => void;
 }
 
@@ -79,6 +85,11 @@ export interface PrepareResult {
   rebuilt?: boolean;
   /** The user asked for chapters cut the other way, so they were built again (the narration is gone). */
   regrouped?: Grouping;
+  /**
+   * Chapters of a new tour whose hunks are the same as in the last narrated tour of the PR, so
+   * they kept its narration: that tour's id and the chapters.
+   */
+  carried?: { from: string; chapters: string[] };
 }
 
 /**
@@ -96,6 +107,9 @@ function settingValue(value: string | undefined): string | undefined {
 }
 
 const uiSetting = (language: string) => `ui:${language}`;
+
+/** How many earlier tours of a PR to look through for one whose narration can carry over. */
+const CARRY_HISTORY = 10;
 
 /** A stored UI translation: each text with the English source it was translated from. */
 interface StoredTranslation {
@@ -172,6 +186,7 @@ export class TourService extends EventEmitter<{ updated: [Tour] }> {
   readonly cacheDir: string;
   private clientPromise: Promise<GitHubClient> | undefined;
   private readonly narrator: string;
+  private readonly narratorVersion: string | undefined;
   private readonly log: (message: string) => void;
   private readonly cache = new Map<string, Cached>();
   /** Head versions of files the reader asked to see more of, most recently used last. */
@@ -187,6 +202,7 @@ export class TourService extends EventEmitter<{ updated: [Tour] }> {
     this.store = options.store ?? TourStore.open(this.cacheDir);
     if (options.client) this.clientPromise = Promise.resolve(options.client);
     this.narrator = options.narrator ?? 'unknown';
+    this.narratorVersion = options.narratorVersion;
     this.log = options.log ?? (() => {});
   }
 
@@ -264,12 +280,60 @@ export class TourService extends EventEmitter<{ updated: [Tour] }> {
     const dependencies = await this.dependencies(client, ref, fetched, prepared.tour, prepared.lines);
     if (dependencies.length) prepared.tour.dependencies = dependencies;
     prepared.tour.narrator = this.narrator;
+    if (this.narratorVersion) prepared.tour.narratorVersion = this.narratorVersion;
     if (language) prepared.tour.language = language;
     if (grouping === 'folders') prepared.tour.grouping = 'folders';
     this.store.save(prepared);
     this.cache.set(id, { tour: prepared.tour });
-    this.emit('updated', prepared.tour);
-    return finish({ tour: prepared.tour, reused: false, ...(outdated ? { rebuilt: true } : {}), ...(regroup ? { regrouped: grouping } : {}) }, source);
+    // New commits: chapters that did not change keep what was written for them.
+    const kept = options.refresh || regroup ? { tour: prepared.tour } : this.carryOver(prepared.tour);
+    this.emit('updated', kept.tour);
+    return finish(
+      {
+        tour: kept.tour,
+        reused: false,
+        ...(outdated ? { rebuilt: true } : {}),
+        ...(regroup ? { regrouped: grouping } : {}),
+        ...(kept.carried ? { carried: kept.carried } : {}),
+      },
+      source,
+    );
+  }
+
+  /**
+   * Keeps the narration of the chapters whose hunks did not change since the last narrated
+   * tour of the same PR, written in the same language, with the same grouping and the same
+   * narration rules: what it says still holds, so only the other chapters are written again.
+   * Each kept narration is checked against the new diff like a new one.
+   */
+  private carryOver(tour: Tour): { tour: Tour; carried?: { from: string; chapters: string[] } } {
+    const previous = this.store
+      .history(prKey(tour.pr), CARRY_HISTORY)
+      .find(
+        (t) =>
+          t.id !== tour.id &&
+          t.format === TOUR_FORMAT &&
+          t.language === tour.language &&
+          t.grouping === tour.grouping &&
+          t.narratorVersion === tour.narratorVersion &&
+          Object.keys(t.narrations).length > 0,
+      );
+    if (!previous) return { tour };
+    const candidates = carryNarration(previous, this.store.hunkHashes(previous), tour, this.store.hunkHashes(tour));
+    const index = this.diffIndex(tour.id);
+    const narrations: Tour['narrations'] = {};
+    for (const candidate of candidates) {
+      const checked = validateChapterNarration(tour, candidate.chapterId, candidate.narration, index);
+      if (!checked.ok) {
+        this.log(`not keeping the narration of ${candidate.fromChapterId} for ${candidate.chapterId}: ${checked.errors.join('; ')}`);
+        continue;
+      }
+      narrations[candidate.chapterId] = { ...checked.value, narratedAt: candidate.narration.narratedAt, carriedFrom: previous.id };
+    }
+    const chapters = Object.keys(narrations);
+    if (!chapters.length) return { tour };
+    this.log(`kept the narration of ${chapters.length} chapters from ${previous.id}`);
+    return { tour: this.save({ ...tour, narrations, status: 'narrating' }), carried: { from: previous.id, chapters } };
   }
 
   /**
