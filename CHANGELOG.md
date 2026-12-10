@@ -4,8 +4,6 @@ What changes for users in each version of PullSo. Claude Code gives you a new ve
 
 ## Unreleased
 
-- A change to the database shows as the tables, columns, relations and enums it adds, removes or changes, with a warning on each change that puts stored rows at risk. PullSo compares a Prisma schema or Drizzle's snapshots before and after, and reads SQL, Laravel and Kysely migrations statement by statement. A schema and its migration share a chapter.
-
 ## 0.2.0 (2026-11-27)
 
 - PullSo now parses Go, Rust, Java, C#, Ruby, C, C++ and PowerShell too. Each change names the function, method, struct or class it is in, and uses are followed through packages, modules, namespaces, `use` and `using`, includes and `require`, so files that define and use each other share a chapter.
