@@ -1,6 +1,7 @@
 // @ts-check
 // The only JavaScript PullSo writes for the browser. The server renders every page; this
-// file adds keyboard shortcuts and refreshes the page in place while Claude writes the tour.
+// file adds keyboard shortcuts, refreshes the page in place while Claude writes the tour, and
+// tells the server which change the reader is at, for Claude.
 // htmx (loaded before this file) does the in-place updates. Checked by `npm run typecheck`.
 
 /** @type {import('htmx.org').Htmx} */
@@ -72,6 +73,33 @@ function currentFile() {
   return [...document.querySelectorAll('.file')].find((file) => file.getBoundingClientRect().bottom > bar + 1);
 }
 
+/** The chapter and change last sent to the server, so scrolling within one change sends nothing. */
+let reported = '';
+/** @type {ReturnType<typeof setTimeout> | undefined} */
+let reportTimer;
+
+/**
+ * Tells PullSo which change is at the top of the window on a chapter page, so Claude can
+ * answer about "this change" without the reader naming it (the current_view tool).
+ * @param {boolean} [again] send even if it has not changed, after the page was loaded or shown again
+ */
+function reportView(again = false) {
+  const url = document.body.dataset.view;
+  const chapter = document.getElementById('shell')?.dataset.chapter;
+  if (!url || !chapter) return;
+  const bar = document.querySelector('.chapter-bar')?.getBoundingClientRect().bottom ?? 0;
+  const hunk = [...document.querySelectorAll('.hunk')].find((item) => item.getBoundingClientRect().bottom > bar + 1)?.id.replace(/^hunk-/, '');
+  if (!hunk || (!again && `${chapter} ${hunk}` === reported)) return;
+  reported = `${chapter} ${hunk}`;
+  fetch(url, { method: 'POST', body: new URLSearchParams({ chapter, hunk }), keepalive: true }).catch(() => {});
+}
+
+/** Reports the view once scrolling or a page change settles. @param {boolean} [again] */
+function scheduleReport(again = false) {
+  clearTimeout(reportTimer);
+  reportTimer = setTimeout(() => reportView(again), 400);
+}
+
 /** Opens or closes the list of shortcuts in the chapter list. @param {boolean} [open] */
 function toggleKeys(open) {
   const keys = /** @type {HTMLDetailsElement | null} */ (document.getElementById('keys'));
@@ -128,4 +156,13 @@ listen();
 document.addEventListener('keydown', onKey);
 document.addEventListener('pointerover', lightLinks);
 document.addEventListener('focusin', lightLinks);
-document.addEventListener('htmx:after:swap', () => attachShadowRoots());
+document.addEventListener('htmx:after:swap', () => {
+  attachShadowRoots();
+  // Opening a page in place tells the server which page it is, which forgets the change.
+  scheduleReport(true);
+});
+addEventListener('scroll', () => scheduleReport(), { passive: true });
+addEventListener('load', () => scheduleReport(true));
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') scheduleReport(true);
+});

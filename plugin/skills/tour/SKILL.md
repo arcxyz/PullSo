@@ -37,4 +37,5 @@ You are building a guided review tour of the pull request named in `$ARGUMENTS` 
 - A PR's tour keeps its language. Running it again with another language (`/pullso:tour <url> en`) keeps the chapters and has the narration written again in that language.
 - The user sets the language of every tour in `/plugin`: PullSo in the Installed tab, then Configure.
 - By default, files that define and use each other share a chapter, and the rest go by folder. A PR's tour keeps how its chapters are cut: `/pullso:tour <url> by folder` builds them by folder instead, and the narration is written again.
+- When the user asks about what they are reading in the tour ("this change", "why does it do this?") without naming it, call the `current_view` tool: it says which page and which change they have open, with its lines and what the tour says about it.
 - The reviewer can write notes on any change in the tour page. When they ask about their notes, or for review comments drafted from them, call the `read_notes` tool with the PR URL. PullSo never posts to GitHub; if they want comments posted, draft them and let them post.

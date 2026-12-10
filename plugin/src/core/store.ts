@@ -82,6 +82,13 @@ export class TourStore {
         value TEXT NOT NULL,
         updated_at TEXT NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS views (
+        pr_key TEXT PRIMARY KEY,
+        tour_id TEXT NOT NULL,
+        page TEXT NOT NULL,
+        hunk_id TEXT,
+        seen_at TEXT NOT NULL
+      );
     `);
     this.migrate();
   }
@@ -346,6 +353,40 @@ export class TourStore {
       .run(prKeyOf(tour), hash, hunk.path, hunk.header, trimmed, new Date().toISOString());
   }
 
+  /**
+   * Records the page of a PR's tour the reader opened: "overview", "files", "summary" or a
+   * chapter id. The change they were at stays known while they stay on the same page, so a
+   * live refresh of the page does not forget it.
+   */
+  viewPage(tour: Tour, page: string): void {
+    this.db
+      .prepare(
+        `INSERT INTO views (pr_key, tour_id, page, hunk_id, seen_at) VALUES (?, ?, ?, NULL, ?)
+         ON CONFLICT (pr_key) DO UPDATE SET
+           hunk_id = CASE WHEN views.tour_id = excluded.tour_id AND views.page = excluded.page THEN views.hunk_id END,
+           tour_id = excluded.tour_id, page = excluded.page, seen_at = excluded.seen_at`,
+      )
+      .run(prKeyOf(tour), tour.id, page, new Date().toISOString());
+  }
+
+  /** Records the change at the top of the reader's window on a chapter page. */
+  viewHunk(tour: Tour, chapterId: string, hunkId: string): void {
+    this.db
+      .prepare('INSERT OR REPLACE INTO views (pr_key, tour_id, page, hunk_id, seen_at) VALUES (?, ?, ?, ?, ?)')
+      .run(prKeyOf(tour), tour.id, chapterId, hunkId, new Date().toISOString());
+  }
+
+  /** What the reader last looked at in a PR's tour, or in any tour when no PR is given. */
+  view(prKey?: string): ReaderView | undefined {
+    const row = (
+      prKey
+        ? this.db.prepare('SELECT * FROM views WHERE pr_key = ?').get(prKey)
+        : this.db.prepare('SELECT * FROM views ORDER BY seen_at DESC LIMIT 1').get()
+    ) as { pr_key: string; tour_id: string; page: string; hunk_id: string | null; seen_at: string } | undefined;
+    if (!row) return undefined;
+    return { prKey: row.pr_key, tourId: row.tour_id, page: row.page, ...(row.hunk_id ? { hunkId: row.hunk_id } : {}), seenAt: row.seen_at };
+  }
+
   private migrateProgress(tour: Tour): void {
     const rows = this.db.prepare('SELECT chapter_id FROM progress WHERE tour_id = ?').all(tour.id) as Array<{ chapter_id: string }>;
     if (!rows.length) return;
@@ -353,6 +394,16 @@ export class TourStore {
     const ids = tour.chapters.filter((c) => rows.some((r) => r.chapter_id === c.id)).flatMap((c) => c.hunkIds);
     this.markHunks(tour, ids, true);
   }
+}
+
+/** The page of a tour the reader last looked at, and on a chapter the change at the top of their window. */
+export interface ReaderView {
+  prKey: string;
+  tourId: string;
+  /** "overview", "files", "summary" or a chapter id. */
+  page: string;
+  hunkId?: string;
+  seenAt: string;
 }
 
 /** A note the reader wrote on a hunk. */

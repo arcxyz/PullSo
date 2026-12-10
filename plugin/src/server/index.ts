@@ -175,8 +175,11 @@ export function createApp(options: AppOptions): Hono {
     const marks = store.marks(tour);
     return { marks, progress: store.progress(tour, marks), notes: store.notes(tour) };
   };
-  const show = async (c: Context, tour: Tour, view: TourView, state = reviewState(tour)) =>
-    send(c, tourPage(await context(tour.language), tour, state, view, live(prKeyOf(c), tourLinks(tour).events)));
+  const show = async (c: Context, tour: Tour, view: TourView, state = reviewState(tour)) => {
+    // So Claude can tell which page the reader has open (the current_view tool).
+    store.viewPage(tour, view.kind === 'chapter' ? view.data.chapter.id : view.kind);
+    return send(c, tourPage(await context(tour.language), tour, state, view, live(prKeyOf(c), tourLinks(tour).events)));
+  };
   /** A path on this PR's pages to come back to after a form, or the overview. */
   const backTo = (c: Context, back: unknown) => (typeof back === 'string' && back.startsWith(`${base(c)}/`) && !back.includes('//') ? back : base(c));
 
@@ -283,6 +286,17 @@ export function createApp(options: AppOptions): Hono {
       },
       state,
     );
+  });
+
+  // The change at the top of the reader's window, sent by app.js as they scroll a chapter, so
+  // Claude can answer about "this change" (the current_view tool). Not a form: one from a page
+  // of an older tour is dropped.
+  app.post(`${PR}/view`, async (c) => {
+    const tour = store.latest(prKeyOf(c));
+    const form = await c.req.parseBody();
+    const chapter = tour?.chapters.find((ch) => ch.id === form.chapter);
+    if (tour && chapter && typeof form.hunk === 'string' && chapter.hunkIds.includes(form.hunk)) store.viewHunk(tour, chapter.id, form.hunk);
+    return c.body(null, 204);
   });
 
   // "Mark reviewed and continue" goes on to the next chapter not reviewed yet, or to the

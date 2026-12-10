@@ -116,8 +116,9 @@ export function tourPage(
     // The chapter's own title first, so several open tabs can be told apart.
     title: `${title} · PullSo`,
     live,
+    view: links.view,
     head: html`${prev ? html`<link rel="prev" href="${prev}" />` : empty}${next ? html`<link rel="next" href="${next}" />` : empty}`,
-    body: html`<div id="shell" class="layout" data-unreviewed="${unreviewedHref}">
+    body: html`<div id="shell" class="layout" data-unreviewed="${unreviewedHref}"${chapter ? html` data-chapter="${chapter.id}"` : empty}>
       <aside>${sidebar(ctx.texts, links, tour, state, selected)}</aside>
       <main id="content">
         <div class="content">${content}</div>

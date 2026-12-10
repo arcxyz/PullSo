@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { buildTour, TourService, type GitHubClient } from '../../plugin/src/core/index.ts';
+import { buildTour, TourService, type ChapterNarration, type GitHubClient } from '../../plugin/src/core/index.ts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { codeLines, diffOf, fakePr } from '../helpers.ts';
 import { registerTools } from '../../plugin/src/mcp/tools.ts';
@@ -63,6 +63,39 @@ describe('MCP tools', () => {
     expect(notes).toContain(hunk.path);
     expect(notes).toContain('Ask why this changed.');
     service.store.setNote(prepared.tour, hunk.id, '');
+  });
+
+  it('tells Claude what the reader has open in the tour', async () => {
+    const said = async (args: Record<string, unknown> = {}) => (await call('current_view', args)).content[0]!.text;
+    expect(await said()).toBe('The reader has not opened a PullSo tour page yet.');
+    const tour = prepared.tour;
+    service.store.viewPage(tour, 'overview');
+    expect(await said({ pr: 'acme/shop#7' })).toContain('Page: the overview');
+    expect(await said()).toContain(`tour ${tour.id}. Last seen less than a minute ago.`);
+
+    const chapter = tour.chapters[0]!;
+    service.store.viewPage(tour, chapter.id);
+    expect(await said()).toContain('PullSo does not know which change');
+    const hunk = tour.hunks.find((h) => h.id === chapter.hunkIds[0])!;
+    service.store.viewHunk(tour, chapter.id, hunk.id);
+    service.store.setNote(tour, hunk.id, 'Why twice?');
+    const view = await said();
+    expect(view).toContain(`Page: chapter ${chapter.id}, `);
+    expect(view).toContain(`At the top of their window: ${hunk.id}, ${hunk.path}, lines ${hunk.newStart}-`);
+    expect(view).toContain('Their note on it: Why twice?');
+    expect(view).toMatch(/\+\s+1 \| /);
+    service.store.setNote(tour, hunk.id, '');
+
+    // What the narration says about that change comes along.
+    const point = { text: 'Renames every helper of the cart.', cites: [hunk.id] };
+    const narration: ChapterNarration = { title: 'Rename the cart helpers', summary: 'Renames them.', points: [point], reviewFocus: [], attention: 'skim', narratedAt: '' };
+    service.store.update({ ...tour, narrations: { [chapter.id]: narration } });
+    expect(await said()).toContain(`Page: chapter ${chapter.id} "Rename the cart helpers", `);
+    expect(await said()).toContain('What the tour says about it:\n- Renames every helper of the cart.');
+    service.store.update(tour);
+
+    // Long ago, the page may be closed.
+    expect(service.currentView(undefined, new Date(Date.now() + 45 * 60_000))).toContain('45 minutes ago.\nThat was a while ago');
   });
 
   it('reads the index and a chapter of a stored tour', async () => {
