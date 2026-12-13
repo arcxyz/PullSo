@@ -9,6 +9,7 @@
   },
   "scripts": {
     "postinstall": "node scripts/postinstall.ts",
+    "bench": "node scripts/bench.ts",
     "demo": "node scripts/demo.ts",
     "changelog": "node scripts/changelog.ts",
     "test": "vitest run",

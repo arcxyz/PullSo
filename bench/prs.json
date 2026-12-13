@@ -1,0 +1,110 @@
+[
+  {
+    "pr": "calcom/cal.com#30354",
+    "base": "54343aa685ae8f33159d2f485ec4a57bad5c574a",
+    "head": "1dbaf8e7b42434cc1dfae9966dfd345dffd325ef",
+    "about": "TypeScript and React across the app and packages"
+  },
+  {
+    "pr": "calcom/cal.com#30461",
+    "base": "2eb48eccd8aca8a0c0ffabf28cf92e298b33ecee",
+    "head": "3030d88a1fd9a9b9acc986aac37879a6ba51cb8a",
+    "about": "small TypeScript change"
+  },
+  {
+    "pr": "twentyhq/twenty#32063",
+    "base": "b3351c7bb10d2d56b9595a081300c82a9574a6ab",
+    "head": "83ac4995745435f872a24a498118136e425939d8",
+    "about": "translations: 35 message catalogs and their 33 generated bundles, which are folded"
+  },
+  {
+    "pr": "twentyhq/twenty#31974",
+    "base": "cbb7fa55350ee47b6ac7d485f26d1ef4141be987",
+    "head": "e57c69c55ef6b755c41753f9381da95c25c51e17",
+    "about": "TypeScript, 15 files"
+  },
+  {
+    "pr": "sveltejs/kit#17823",
+    "base": "2e85ae23ff09a4a498a9a0c6bc513348b02218c0",
+    "head": "5b6b0cd2cc7380f9c8282b10a1036b6976835314",
+    "about": "Svelte and JavaScript"
+  },
+  {
+    "pr": "pydantic/pydantic#14246",
+    "base": "9895381aa55eb2a1e74079f0b4fb745d1ea12d12",
+    "head": "62c615a375b1d41d60d72bb98b56a9862a029c3d",
+    "about": "Python"
+  },
+  {
+    "pr": "laravel/framework#62355",
+    "base": "3c8d07f405b0af92404b6431269304f87ab07d7e",
+    "head": "422be65624d0bca264f991ce75d9d9bcbc9b51fe",
+    "about": "PHP"
+  },
+  {
+    "pr": "go-gitea/gitea#40532",
+    "base": "489e3b93958c5961a94af7b7658556f8f9c6a81d",
+    "head": "5b212a1f36efce9fb69450e81f17c0a82a5c8641",
+    "about": "Go"
+  },
+  {
+    "pr": "go-gitea/gitea#40565",
+    "base": "325d40903b4b301c575db5715e3342997fd099f3",
+    "head": "1b073f93b28684640428538dc58f30f3d14b3a78",
+    "about": "Go and templates, 47 files"
+  },
+  {
+    "pr": "astral-sh/uv#23382",
+    "base": "2528db41d8f9dda726a4509b3d9abe1b41c41437",
+    "head": "2ef4b63a49fc572b770f426b0f8e8379d66c674b",
+    "about": "Rust"
+  },
+  {
+    "pr": "spring-projects/spring-boot#52438",
+    "base": "4e728ab64a354cd40c74811672864cd7f3390ba0",
+    "head": "94e33b1e03dc2de042483a10ab03a9605dc26ce0",
+    "about": "Java"
+  },
+  {
+    "pr": "jellyfin/jellyfin#18258",
+    "base": "a2ca4a7b84e89957547a9fb04a190b139c86e72f",
+    "head": "ddb9fb275e946b53dd9faac9d65002b47833821b",
+    "about": "C#"
+  },
+  {
+    "pr": "discourse/discourse#47147",
+    "base": "3a0e3492dfedd5c192d39f2f4e2ce53138248426",
+    "head": "38d8dee886441c51e55923258aa6f4970b0d0faa",
+    "about": "Ruby and JavaScript"
+  },
+  {
+    "pr": "redis/redis#15967",
+    "base": "d4dee5668f12d3680c8a9b96e0a9cc77caa91b21",
+    "head": "e31c500a76d3de96e64194d2ebed186d649bc4d0",
+    "about": "C"
+  },
+  {
+    "pr": "dataplat/dbatools#10859",
+    "base": "af02106f69bee814219e6350d8a02512f6ae9194",
+    "head": "067b215bf843ec3573a79226ac9d2b871d1440cb",
+    "about": "PowerShell"
+  },
+  {
+    "pr": "expressjs/express#7112",
+    "base": "0dee2c52c7c873498f8ed7d8ee4ddd0a04d3ada8",
+    "head": "1c6f1b0fe4000977b9a7b4f34097e4d527dd9824",
+    "about": "JavaScript tests"
+  },
+  {
+    "pr": "terraform-aws-modules/terraform-aws-eks#3764",
+    "base": "709d1bb63cc034a3fdc90bc3c9695b4ee457daa3",
+    "head": "620920c8e8d3ad07bb277f1ae33941e3ef7ee91d",
+    "about": "Terraform"
+  },
+  {
+    "pr": "immich-app/immich#33801",
+    "base": "9e6503e4e5eb7e9368f61adfb841c7dab088a0cb",
+    "head": "a33be9a225501d73d01f785071f61c9aa8ba5386",
+    "about": "TypeScript, Svelte and YAML"
+  }
+]
