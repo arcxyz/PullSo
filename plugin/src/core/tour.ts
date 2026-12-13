@@ -223,12 +223,16 @@ export function chaptersToNarrate(tour: Tour): Chapter[] {
   return tour.chapters.filter((c) => c.kind !== 'noise' && c.kind !== 'mechanical');
 }
 
-/** Splits the chapters to narrate into batches of about `maxLines` for parallel narrators. */
+/**
+ * Splits the chapters still to narrate into batches of about `maxLines` for parallel narrators.
+ * Chapters that already have a narration, such as one kept from an earlier push, are left out.
+ */
 export function narrationBatches(tour: Tour, maxLines = 2500): string[][] {
   const batches: string[][] = [];
   let current: string[] = [];
   let lines = 0;
   for (const chapter of chaptersToNarrate(tour)) {
+    if (tour.narrations[chapter.id]) continue;
     if (current.length && lines + chapter.lines > maxLines) {
       batches.push(current);
       current = [];

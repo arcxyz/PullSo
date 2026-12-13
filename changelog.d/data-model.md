@@ -1,0 +1,1 @@
+- A change to the database shows as the tables, columns, relations and enums it adds, removes or changes, with a warning on each change that puts stored rows at risk. PullSo compares a Prisma schema or Drizzle's snapshots before and after, and reads SQL, Laravel and Kysely migrations statement by statement. A schema and its migration share a chapter.

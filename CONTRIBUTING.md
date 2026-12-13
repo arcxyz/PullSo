@@ -9,7 +9,7 @@ You need Node.js 26 (see `.node-version`) and npm.
 ```sh
 npm install         # dev tools, then plugin/'s runtime packages
 npm test            # core, MCP, server and page tests, no browser
-npm run test:e2e    # browser tests with Playwright's Chromium
+npm run test:e2e    # browser tests with Playwright's Chromium, and checks of every page (axe-core, widths, focus)
 npm run typecheck   # the Node code, the browser tests and plugin/static/app.js
 npm run demo        # sample tours on http://127.0.0.1:4410
 npm run bench       # tours of 18 public pull requests, compared with the last accepted run
@@ -34,7 +34,7 @@ Environment variables:
 
 Work happens on branches, with a pull request to `main`. GitHub Actions runs the type check, `npm test` and the browser tests on every pull request (`.github/workflows/test.yml`).
 
-A pull request does not change the version. If users will notice the change, add a line for it under **Unreleased** in [CHANGELOG.md](CHANGELOG.md).
+A pull request changes neither the version nor CHANGELOG.md. If users will notice the change, add a file named after the branch to [changelog.d](changelog.d/README.md), with one list item for each change. Pull requests that are open at the same time then never conflict over the changelog.
 
 ## Release a version
 
@@ -48,12 +48,12 @@ Claude Code gives users a new PullSo only when the version in `plugin/.claude-pl
    ```
 
    Then change `version` in `plugin/.claude-plugin/plugin.json` by hand.
-3. In CHANGELOG.md, rename **Unreleased** to `## <version> (<date>)` and add a new, empty **Unreleased** above it.
+3. Move the notes into CHANGELOG.md. `npm run changelog` checks the fragments in `changelog.d` and prints the notes; `npm run changelog -- <version>` writes them under `## <version> (<date>)`, in the order the fragments were committed, and deletes the fragments. Reorder or reword the lines in CHANGELOG.md if the release needs it.
 4. Check: `npm run typecheck`, `npm test`, `npm run test:e2e`, `claude plugin validate --strict .` and `claude plugin validate --strict plugin`.
 5. Merge to `main`. Tag the merge commit and push the tag: `git tag v<version> && git push origin v<version>`.
 6. On GitHub, create a release from the tag, with that version's CHANGELOG section as its notes.
 
-`npm test` checks that `plugin.json`, the package files and CHANGELOG.md agree on the version. The version stays only in `plugin.json`, not in `.claude-plugin/marketplace.json`.
+`npm test` checks that `plugin.json`, the package files and CHANGELOG.md agree on the version, and that every fragment is a list of one-line items. The version stays only in `plugin.json`, not in `.claude-plugin/marketplace.json`.
 
 ## Repository layout
 
@@ -70,7 +70,8 @@ Claude Code gives users a new PullSo only when the version in `plugin/.claude-pl
 | `test/` | Unit, server and page tests. Browser tests are in `test/e2e`. |
 | `.github/workflows` | The tests that GitHub Actions runs on every pull request. |
 | `docs/images` | The screenshots in `README.md`, from a tour of a public pull request. |
-| `scripts/` | `postinstall.ts`, which installs `plugin/`'s packages, `demo.ts`, which serves the sample tours, and `bench.ts`, which builds the tours of the pull requests in `bench/`. |
+| `scripts/` | `postinstall.ts`, which installs `plugin/`'s packages, `demo.ts`, which serves the sample tours, `changelog.ts`, which gathers the release notes, and `bench.ts`, which builds the tours of the pull requests in `bench/`. |
+| `changelog.d/` | What users will notice in the next release, one file per pull request. |
 | `bench/` | The public pull requests `npm run bench` builds (`prs.json`) and what the analysis found in them last time (`results.json`). |
 | `.claude-plugin/marketplace.json` | Makes this repository a plugin marketplace. |
 

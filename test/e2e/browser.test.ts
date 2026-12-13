@@ -11,6 +11,7 @@ import { demoHeadFile, demoTour, narrateFirstChapter } from '../fixtures/demo-to
 import { docsFileBytes, docsHeadFile, docsTour } from '../fixtures/docs-tour.ts';
 import { mapTour } from '../fixtures/map-tour.ts';
 import { partsTour } from '../fixtures/parts-tour.ts';
+import { schemaTour } from '../fixtures/schema-tour.ts';
 import { narrateApiChapter, symbolsHeadFile, symbolsTour } from '../fixtures/symbols-tour.ts';
 
 let dir: string;
@@ -19,6 +20,7 @@ let tour: Tour;
 let docs: Tour;
 let orders: Tour;
 let billing: Tour;
+let schema: Tour;
 let server: RunningServer;
 let browser: Browser;
 let context: BrowserContext;
@@ -37,6 +39,9 @@ beforeAll(async () => {
   store.save(ordersPrepared);
   orders = ordersPrepared.tour;
   store.save(partsTour());
+  const schemaPrepared = await schemaTour();
+  store.save(schemaPrepared);
+  schema = schemaPrepared.tour;
   const billingPrepared = await symbolsTour();
   store.save(billingPrepared);
   billing = billingPrepared.tour;
@@ -209,6 +214,23 @@ describe('a tour in the browser', () => {
     expect(await page.$eval('#keys', (details) => (details as HTMLDetailsElement).open)).toBe(true);
     await page.keyboard.press('Escape');
     expect(await page.$eval('#keys', (details) => (details as HTMLDetailsElement).open)).toBe(false);
+  });
+
+  it('tells the server which change is at the top of the window, for Claude', async () => {
+    const chapter = tour.chapters[0]!;
+    const page = await open(`${pr}/${chapter.id}`);
+    const sent = () => page.waitForRequest((request) => request.url().endsWith(`${pr}/view`) && request.method() === 'POST');
+    const hunks = await page.$$eval('.hunk', (list) => list.map((hunk) => hunk.id.replace('hunk-', '')));
+    expect(hunks.length).toBeGreaterThan(1);
+    await page.evaluate(() => (document.body.style.paddingBottom = '100vh'));
+    const first = sent();
+    await page.keyboard.press('n');
+    await first;
+    await expect.poll(() => store.view('acme/shop/7')).toMatchObject({ tourId: tour.id, page: chapter.id, hunkId: hunks[0] });
+    const second = sent();
+    await page.keyboard.press('n');
+    await second;
+    await expect.poll(() => store.view('acme/shop/7')?.hunkId).toBe(hunks[1]);
   });
 
   it('saves a note on a change in place, and shows it on the summary', async () => {
@@ -591,5 +613,23 @@ describe('the syntax analysis in the browser', () => {
     await page.click(`#used-by-${hunk} summary`);
     expect(await page.isVisible(`#used-by-${hunk} ul`)).toBe(true);
     expect(await page.isVisible('.outline .users')).toBe(true);
+  });
+});
+
+describe('the data model in the browser', () => {
+  it('shows the tables a schema change touches above the schema, on a phone and in dark mode', async () => {
+    const chapter = schema.chapters.find((c) => c.hunkIds.some((id) => schema.hunks.find((h) => h.id === id)!.path === 'prisma/schema.prisma'))!;
+    for (const colorScheme of ['light', 'dark'] as const) {
+      const page = await open(`/acme/shop/pull/52/${chapter.id}`, { viewport: { width: 390, height: 800 }, colorScheme });
+      const card = page.locator('.schema');
+      await card.scrollIntoViewIfNeeded();
+      expect(await card.isVisible()).toBe(true);
+      expect(await page.locator('.schema-box').count()).toBe(4);
+      expect(await card.locator('.tag-warn').allTextContents()).toContain('drops stored data');
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), colorScheme).toBeLessThanOrEqual(390);
+      // The migration is in the same chapter, right there to check against the schema.
+      expect(await page.locator('.file-head', { hasText: 'migration.sql' }).count()).toBe(1);
+      await context.close();
+    }
   });
 });

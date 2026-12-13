@@ -204,6 +204,23 @@ a.button.primary,
   padding: 0 7px;
 }
 
+/* Narration that is new or reworded since the previous tour of the PR. */
+.news-badge {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
+  padding: 0 6px;
+  border-radius: 999px;
+  color: var(--accent);
+  background: var(--accent-soft);
+  vertical-align: 1px;
+}
+
+.news {
+  color: var(--accent);
+}
+
 .focus {
   padding: 12px 14px;
   border-radius: 8px;
@@ -1534,12 +1551,44 @@ a.button.primary,
       font-family: var(--mono);
       font-size: 12px;
     }
-    & .deps-kind {
+    & .deps-kind,
+    & .caps-aspect {
       color: var(--text-2);
       font-size: 12px;
     }
     & .tag {
       font-size: 12px;
+    }
+  }
+
+  /* What a schema file's change does to the data model: one box per table or enum. */
+  & .schema-boxes {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+    gap: 8px;
+    margin-top: 8px;
+  }
+  & .schema-box {
+    min-width: 0;
+    padding: 6px 10px 8px;
+    border: 1px solid var(--border);
+    border-top: 3px solid var(--medium);
+    border-radius: 6px;
+
+    &[data-kind='added'] {
+      border-top-color: var(--ok);
+    }
+    &[data-kind='removed'] {
+      border-top-color: var(--high);
+    }
+    & .schema-name {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px 8px;
+      align-items: baseline;
+    }
+    & .deps-versions {
+      overflow-wrap: anywhere;
     }
   }
 
@@ -2847,6 +2896,33 @@ a.sequence-head:focus-visible {
 
   &:hover {
     text-decoration: underline;
+  }
+}
+
+/* How an API change affects callers: breaking in red, cannot tell in amber, the rest quiet. */
+.api-level {
+  font-size: 12px;
+  color: var(--text-2);
+
+  &[data-level='breaking'] strong {
+    color: var(--high);
+  }
+  &[data-level='unknown'] strong {
+    color: var(--medium);
+  }
+  &[data-level='additive'] strong,
+  &[data-level='compatible'] strong {
+    color: var(--ok);
+  }
+}
+
+.api-levels {
+  margin: 0;
+  font-size: 13px;
+
+  & [data-level='breaking'] {
+    color: var(--high);
+    font-weight: 600;
   }
 }
 

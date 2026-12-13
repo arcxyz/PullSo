@@ -6,9 +6,13 @@ import { join } from 'node:path';
 import { HtmlValidate } from 'html-validate';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildTour, TourStore, UI_STRINGS } from '../../plugin/src/core/index.ts';
+import { schemaReports } from '../../plugin/src/core/schema/index.ts';
 import { createApp } from '../../plugin/src/server/index.ts';
 import { demoTour, narrateFirstChapter } from '../fixtures/demo-tour.ts';
+import { ciHeadFile, ciTour } from '../fixtures/ci-tour.ts';
 import { docsFileBytes, docsHeadFile, docsTour } from '../fixtures/docs-tour.ts';
+import { DRIZZLE_MIGRATION, drizzleTour } from '../fixtures/drizzle-tour.ts';
+import { schemaTour } from '../fixtures/schema-tour.ts';
 import { codeLines, diffOf, fakePr } from '../helpers.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'pullso-pages-'));
@@ -24,6 +28,41 @@ const get = async (path: string) => (await app.request(path)).text();
 const docs = docsTour();
 store.save(docs);
 const docsApp = createApp({ store, headFile: docsHeadFile, fileBytes: docsFileBytes });
+// A third with a Prisma schema and its migration, a fourth with Drizzle tables and theirs.
+const schema = await schemaTour();
+store.save(schema);
+const drizzle = await drizzleTour();
+store.save(drizzle);
+// And a fifth adds a Laravel migration, read from its statements alone.
+const laravelPrepared = buildTour({
+  pr: fakePr({ number: 54, url: 'https://github.com/acme/shop/pull/54', title: 'Add phone numbers' }),
+  diff: diffOf(
+    {},
+    {
+      'database/migrations/2026_12_01_add_phone.php': `<?php
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::table('users', function (Blueprint $table) {
+            $table->string('phone', 20);
+            $table->dropColumn('fax');
+        });
+        DB::statement('CREATE TRIGGER users_touch BEFORE UPDATE ON users FOR EACH ROW EXECUTE FUNCTION touch()');
+    }
+};
+`,
+    },
+  ),
+  source: 'api',
+});
+laravelPrepared.tour.schemas = await schemaReports(laravelPrepared.tour, laravelPrepared.lines, async () => undefined);
+store.save(laravelPrepared);
+// A third that changes what CI and agents may do.
+const ci = await ciTour();
+store.save(ci);
+const ciApp = createApp({ store, headFile: ciHeadFile });
 
 afterAll(() => {
   store.close();
@@ -80,6 +119,64 @@ describe('markup', () => {
   const docsPages = [docsPr, ...docs.tour.chapters.map((c) => `${docsPr}/${c.id}`), ...folded];
   it.each(docsPages)('%s, with documents, images and packages, is valid HTML', async (path) => {
     expect(await validate(await (await docsApp.request(path)).text())).toEqual([]);
+  });
+});
+
+describe('the data model', () => {
+  const schemaPr = '/acme/shop/pull/52';
+  const chapter = schema.tour.chapters.find((c) => c.hunkIds.some((id) => schema.tour.hunks.find((h) => h.id === id)!.path === 'prisma/schema.prisma'))!;
+  const file = schema.tour.files.find((f) => f.path === 'prisma/schema.prisma')!;
+
+  it.each([schemaPr, ...schema.tour.chapters.map((c) => `${schemaPr}/${c.id}`)])('%s is valid HTML', async (path) => {
+    expect(await validate(await get(path))).toEqual([]);
+  });
+
+  it('shows above the schema the tables and enums the PR touches, with what puts stored rows at risk', async () => {
+    const page = await get(`${schemaPr}/${chapter.id}`);
+    const card = page.slice(page.indexOf('<div class="deps schema">'), page.indexOf('</div>\n    \n', page.indexOf('<div class="deps schema">')));
+    expect(card).toContain('1 new table · 2 tables changed · 1 enum changed');
+    expect(card).toContain('6 changes need a careful look for the rows already stored');
+    expect(card).toContain('Migration added: <code>20261201000000_coupons/migration.sql</code>');
+    expect(card).toMatch(/<code>Order<\/code> <span class="deps-kind">table changed/);
+    expect(card).toMatch(/<code class="deps-name">legacyId<\/code>\s*<code class="deps-versions">Int\?<\/code>\s*<span class="deps-kind">removed<\/span>\s*<span class="tag tag-warn">drops stored data<\/span>/);
+    expect(card).toMatch(/<code class="deps-name">coupons<\/code>\s*<code class="deps-versions">→ Coupon\[\]<\/code>/);
+    expect(card).toContain('4 fields unchanged');
+    expect(card).toContain('<span class="tag tag-warn">value may be in use</span>');
+  });
+
+  it('lists each schema file in the overview, linked to its card', async () => {
+    const page = await get(schemaPr);
+    expect(page).toContain(`<a href="${schemaPr}/${chapter.id}#file-${file.id}"><code>prisma/schema.prisma</code></a>`);
+    expect(page).toContain('<h2>Data model</h2>');
+  });
+
+  const drizzlePr = '/acme/shop/pull/53';
+  const drizzleChapter = drizzle.tour.chapters.find((c) => c.hunkIds.some((id) => drizzle.tour.hunks.find((h) => h.id === id)!.path === DRIZZLE_MIGRATION))!;
+  const laravelPr = '/acme/shop/pull/54';
+
+  it.each([drizzlePr, `${drizzlePr}/${drizzleChapter.id}`, laravelPr, `${laravelPr}/C1`])('%s is valid HTML', async (path) => {
+    expect(await validate(await get(path))).toEqual([]);
+  });
+
+  /** The data model card of a page. */
+  const cardOf = (page: string) => page.slice(page.indexOf('<div class="deps schema">'), page.indexOf('</div>\n    \n', page.indexOf('<div class="deps schema">')));
+
+  it('shows above a Drizzle migration what its snapshots say changed', async () => {
+    const card = cardOf(await get(`${drizzlePr}/${drizzleChapter.id}`));
+    expect(card).toContain('<span class="muted">0003_teams.sql</span>');
+    expect(card).toContain('1 new table · 1 table changed · 1 enum changed');
+    expect(card).toContain('Compared from Drizzle’s snapshots before and after the migration <code>0003_teams.sql</code>');
+    expect(card).toMatch(/<code class="deps-name">team_id<\/code>\s*<code class="deps-versions">→ teams\(id\)<\/code>\s*<span class="deps-kind">relation · new<\/span>/);
+    expect(card).toMatch(/<code class="deps-versions">UNIQUE users_email_unique \(email\)<\/code>\s*<span class="deps-kind">index · new<\/span>\s*<span class="tag tag-warn">new unique rule<\/span>/);
+  });
+
+  it('says when a migration was read from its statements alone, and what it did not read', async () => {
+    const page = await get(`${laravelPr}/C1`);
+    const card = cardOf(page);
+    expect(card).toContain('Read from the migration’s statements alone: PullSo takes every table it does not create to hold rows already.');
+    expect(card).toMatch(/<code class="deps-name">phone<\/code>\s*<code class="deps-versions">string\(&#39;phone&#39;, 20\)<\/code>\s*<span class="deps-kind">new<\/span>\s*<span class="tag tag-warn">required, no default<\/span>/);
+    expect(page).toContain('Not read by PullSo: <code>CREATE TRIGGER users_touch BEFORE UPDATE</code>');
+    expect(card).not.toContain('fields unchanged');
   });
 });
 
@@ -197,6 +294,40 @@ describe('finding your way', () => {
     expect(await validate(page)).toEqual([]);
   });
 
+  it('marks the explanations that are new since the previous tour of the PR', async () => {
+    const built = buildTour({
+      pr: fakePr({ number: 15, headSha: '3'.repeat(40) }),
+      diff: diffOf({ 'src/a.ts': codeLines('a', 20) }, { 'src/a.ts': `${codeLines('a', 20)}export const added = 1;\n` }),
+      source: 'api',
+    });
+    const chapter = built.tour.chapters[0]!;
+    const hunk = chapter.hunkIds[0]!;
+    built.tour.previous = { id: 'acme/shop/15/222222222222', headSha: '2'.repeat(40) };
+    built.tour.narrations[chapter.id] = {
+      title: 'Export a new constant',
+      summary: 'Callers can read `added`.',
+      points: [
+        { text: 'The module exports `added`.', cites: [hunk] },
+        { text: 'Nothing reads it yet.', cites: [hunk] },
+      ],
+      reviewFocus: [],
+      attention: 'normal',
+      narratedAt: new Date().toISOString(),
+      news: { points: [1], reviewFocus: [], tests: [] },
+    };
+    store.save(built);
+    const overview = await get('/acme/shop/pull/15');
+    expect(overview).toMatch(/Since the previous tour, at commit <code>2222222<\/code>, Claude wrote new explanations for 1 chapter\./);
+    expect(overview).toContain('Updated since 2222222');
+    const page = await get(`/acme/shop/pull/15/${chapter.id}`);
+    expect(page).toContain('<span class="news">Updated since 2222222</span>');
+    // Only the reworded point carries the mark.
+    expect(page.match(/class="news-badge"/g)).toHaveLength(1);
+    expect(page).toMatch(/<span class="news-badge" title="New or reworded since commit 2222222">Updated<\/span> Nothing reads it yet\./);
+    expect(await validate(page)).toEqual([]);
+    expect(await validate(overview)).toEqual([]);
+  });
+
   it('links the parts of a file split across chapters', async () => {
     const split = buildTour({ pr: fakePr({ number: 13 }), diff: diffOf({}, { 'src/big/module.ts': codeLines('big', 1000) }), source: 'api' });
     store.save(split);
@@ -258,6 +389,31 @@ describe('accessible names', () => {
     const page = await get('/acme/shop/pull/99');
     expect(page).toContain('<code>/pullso:tour https://github.com/acme/shop/pull/99</code>');
     expect(page).toContain('<a href="/">All tours</a>');
+  });
+});
+
+describe('what CI and agents can do', () => {
+  const ciPr = `/acme/shop/pull/${ci.tour.pr.number}`;
+  const chapter = ci.tour.chapters[0]!;
+
+  it('puts a card above each workflow and agent file, with the changes to look at first', async () => {
+    const page = await (await ciApp.request(`${ciPr}/${chapter.id}`)).text();
+    expect(await validate(page)).toEqual([]);
+    expect(page).toContain('<strong>What this workflow can do</strong> <span class="muted">preview.yml</span>');
+    expect(page).toContain('<strong>What Claude Code may do in this repository</strong>');
+    expect(page).toMatch(/9 changes to look at carefully/);
+    expect(page).toMatch(
+      /<span class="caps-aspect">Runs on<\/span>\s*<code class="deps-name">pull_request_target<\/code>\s*<span class="deps-versions">opened, synchronize<\/span>\s*<span class="deps-kind">new<\/span>\s*<span class="tag tag-warn">Runs with the repository&#39;s secrets/,
+    );
+    expect(page).toMatch(/<span class="caps-aspect">Denied<\/span>\s*<code class="deps-name">Bash\(git push:\*\)<\/code>\s*<span class="deps-kind">removed<\/span>/);
+    // `*` reads as a word.
+    expect(page).toMatch(/<span class="caps-aspect">MCP server<\/span>\s*<span class="deps-name">every server in \.mcp\.json<\/span>/);
+  });
+
+  it('lists each file on the overview with how many changes to look at', async () => {
+    const page = await (await ciApp.request(ciPr)).text();
+    expect(await validate(page)).toEqual([]);
+    expect(page).toMatch(/<h2>CI and agents<\/h2>[\s\S]*?<code>\.github\/workflows\/preview\.yml<\/code><\/a>\s*<span>9 new · 1 removed · 3 changed<\/span>\s*<span class="deps-risky">9 changes to look at carefully<\/span>/);
   });
 });
 

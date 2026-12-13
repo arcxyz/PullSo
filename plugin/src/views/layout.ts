@@ -25,7 +25,7 @@ const HTMX_CONFIG = JSON.stringify({ morphIgnore: ['data-htmx-powered', 'open'] 
 
 export function page(
   ctx: PageContext,
-  options: { title: string; body: Html; head?: Html; live?: string | undefined },
+  options: { title: string; body: Html; head?: Html; live?: string | undefined; view?: string | undefined },
 ): Html {
   return html`<!doctype html>
 <html lang="${ctx.texts.locale}">
@@ -41,7 +41,7 @@ export function page(
     <script src="${ctx.assets.js}" type="module"></script>
     ${options.head ?? empty}
   </head>
-  <body${options.live ? html` data-live="${options.live}"` : empty}>
+  <body${options.live ? html` data-live="${options.live}"` : empty}${options.view ? html` data-view="${options.view}"` : empty}>
     <a class="skip" href="#content">${ctx.texts.t('app.skip')}</a>
     ${options.body}
   </body>
@@ -57,6 +57,7 @@ export function tourLinks(tour: Tour, current?: string) {
   return {
     base,
     events: `${base}/events`,
+    view: `${base}/view`,
     summary: `${base}/summary`,
     files: `${base}/files`,
     chapter: (id: string) => `${base}/${id}`,

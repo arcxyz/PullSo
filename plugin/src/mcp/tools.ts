@@ -114,7 +114,7 @@ export function registerTools(server: McpServer, service: TourService, baseUrl: 
           ...(fallbackLanguage ? { fallbackLanguage } : {}),
           ...(grouping ? { grouping } : {}),
         });
-        const { tour, reused, languageChanged, rebuilt, regrouped } = result;
+        const { tour, reused, languageChanged, rebuilt, regrouped, carried } = result;
         const url = tourUrl(await baseUrl(), tour);
         const status = service.status(tour.id);
         const s = tour.stats;
@@ -138,6 +138,9 @@ export function registerTools(server: McpServer, service: TourService, baseUrl: 
             `${s.files} files, ${s.changedLines} changed lines: ${s.reviewLines} to review${s.testLines ? ` (${s.testLines} of them tests)` : ''}, ${s.mechanicalLines} moved, whitespace-only or comment-only, ${s.noiseLines} generated/lock/vendored; ${s.riskLines} lines in high or medium risk chapters.`,
             testsLine(tour),
             `${tour.chapters.length} chapters, ${chaptersToNarrate(tour).length} need narration. Status: ${status.status}; narrated ${status.narrated.length}, missing ${status.missing.length}.`,
+            carried
+              ? `Kept: ${carried.chapters.length} chapters have the same changes as in the previous push, so they kept its narration (${carried.chapters.join(', ')}). Narrate only the chapters in the batches below, each batch with mode=chapters, then mode=finish. Do not arrange.`
+              : '',
             `Narration batches (chapter ids): ${JSON.stringify(status.batches)}`,
             ui,
             complete && ui
@@ -355,6 +358,18 @@ export function registerTools(server: McpServer, service: TourService, baseUrl: 
       annotations: { readOnlyHint: true },
     },
     ({ pr }) => guarded(() => text(service.notes(pr))),
+  );
+
+  server.registerTool(
+    'current_view',
+    {
+      title: 'What the user is reading in the tour',
+      description:
+        'The PullSo tour page the user has open: the PR, the page and, on a chapter, the change at the top of their window, with its lines, what the tour says about it and their note on it. Call it when the user asks about "this", "here" or the change they are reading without naming it. Without `pr`, the tour page they looked at last.',
+      inputSchema: { pr: z.string().optional().describe('Only to ask about one PR: its URL like https://github.com/owner/repo/pull/123, or owner/repo#123.') },
+      annotations: { readOnlyHint: true },
+    },
+    ({ pr }) => guarded(() => text(service.currentView(pr))),
   );
 
   /** Tells the skill when the tour's language still needs an interface translation. */

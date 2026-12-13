@@ -11,7 +11,7 @@ const VERSION = (JSON.parse(readFileSync(new URL('../../.claude-plugin/plugin.js
 /** stdout carries the MCP protocol, so every log line goes to stderr. */
 const log = (message: string) => process.stderr.write(`[pullso] ${message}\n`);
 
-const service = new TourService({ narrator: 'claude-code', log });
+const service = new TourService({ narrator: 'claude-code', narratorVersion: VERSION, log });
 
 let server: Promise<RunningServer> | undefined;
 /** The web server starts with the first tour, not with every Claude Code session. */

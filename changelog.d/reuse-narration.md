@@ -1,0 +1,1 @@
+- After new commits, chapters whose changes are the same as before keep their explanations, so the tour is ready sooner. Claude corrects the other chapters from what it wrote before instead of starting over, and the tour marks what is new since the previous commit.

@@ -1,5 +1,8 @@
 import { EventEmitter } from 'node:events';
+import { capabilityFilesOf, capabilityKind, capabilityReports, MAX_CAPABILITY_BYTES, readsYaml } from './capabilities.ts';
+import { carryNarration, draftNarration, narrationNews, renderDraft, type NarrationDraft } from './carry.ts';
 import { dependencyReports, lockfilesOf, MAX_LOCKFILE_BYTES } from './dependencies.ts';
+import { MAX_SCHEMA_BYTES, schemaReports, touchesDataModel } from './schema/index.ts';
 import { gitShow, gitShowBytes, gitShowMany } from './git.ts';
 import { GitHubClient, resolveGitHubAuth } from './github.ts';
 import {
@@ -16,7 +19,7 @@ import { parsePrRef, prKey, tourId } from './pr-ref.ts';
 import { renderChapter, renderHunks, renderIndex, type ChapterPage } from './render.ts';
 import { defaultCacheDir, TourStore } from './store.ts';
 import { MAX_TEST_SOURCE_BYTES, MAX_TEST_SOURCES, testsKnown } from './tests.ts';
-import { grammarsFor, syntaxEngine, syntaxLanguageOf, SYNTAX_MAX_CHARS, type SourcePair } from './syntax/index.ts';
+import { grammarsFor, syntaxEngine, syntaxLanguageOf, SYNTAX_MAX_CHARS, type SourcePair, type SyntaxEngine } from './syntax/index.ts';
 import { buildTour, chaptersToNarrate, fetchPrDiff, narrationBatches, refreshStats, type FetchedDiff, type SyntaxSources } from './tour.ts';
 import { NOISE_CATEGORIES, TOUR_FORMAT, type ChapterNarration, type Grouping, type PrRef, type Tour } from './types.ts';
 import { checkUiTranslation, needsTranslation, UI_STRINGS, type UiKey } from './ui-strings.ts';
@@ -28,6 +31,11 @@ export interface TourServiceOptions {
   client?: GitHubClient;
   /** Who writes the narration through this service, stored on the tour. */
   narrator?: string;
+  /**
+   * Version of the PullSo whose narration rules the narrator follows, stored on the tour. A
+   * chapter's narration carries over to the tour of a later push only from the same version.
+   */
+  narratorVersion?: string;
   log?: (message: string) => void;
 }
 
@@ -79,6 +87,11 @@ export interface PrepareResult {
   rebuilt?: boolean;
   /** The user asked for chapters cut the other way, so they were built again (the narration is gone). */
   regrouped?: Grouping;
+  /**
+   * Chapters of a new tour whose hunks are the same as in the last narrated tour of the PR, so
+   * they kept its narration: that tour's id and the chapters.
+   */
+  carried?: { from: string; chapters: string[] };
 }
 
 /**
@@ -96,6 +109,9 @@ function settingValue(value: string | undefined): string | undefined {
 }
 
 const uiSetting = (language: string) => `ui:${language}`;
+
+/** How many earlier tours of a PR to look through for one whose narration can carry over. */
+const CARRY_HISTORY = 10;
 
 /** A stored UI translation: each text with the English source it was translated from. */
 interface StoredTranslation {
@@ -172,6 +188,7 @@ export class TourService extends EventEmitter<{ updated: [Tour] }> {
   readonly cacheDir: string;
   private clientPromise: Promise<GitHubClient> | undefined;
   private readonly narrator: string;
+  private readonly narratorVersion: string | undefined;
   private readonly log: (message: string) => void;
   private readonly cache = new Map<string, Cached>();
   /** Head versions of files the reader asked to see more of, most recently used last. */
@@ -187,6 +204,7 @@ export class TourService extends EventEmitter<{ updated: [Tour] }> {
     this.store = options.store ?? TourStore.open(this.cacheDir);
     if (options.client) this.clientPromise = Promise.resolve(options.client);
     this.narrator = options.narrator ?? 'unknown';
+    this.narratorVersion = options.narratorVersion;
     this.log = options.log ?? (() => {});
   }
 
@@ -263,13 +281,74 @@ export class TourService extends EventEmitter<{ updated: [Tour] }> {
     const prepared = buildTour(fetched, sources, syntax);
     const dependencies = await this.dependencies(client, ref, fetched, prepared.tour, prepared.lines);
     if (dependencies.length) prepared.tour.dependencies = dependencies;
+    const schemas = await this.schemas(client, ref, fetched, prepared.tour, prepared.lines);
+    if (schemas.length) prepared.tour.schemas = schemas;
+    const capabilities = await this.capabilities(client, ref, fetched, prepared.tour, prepared.lines, syntax?.texts);
+    if (capabilities.length) prepared.tour.capabilities = capabilities;
     prepared.tour.narrator = this.narrator;
+    if (this.narratorVersion) prepared.tour.narratorVersion = this.narratorVersion;
     if (language) prepared.tour.language = language;
     if (grouping === 'folders') prepared.tour.grouping = 'folders';
     this.store.save(prepared);
     this.cache.set(id, { tour: prepared.tour });
-    this.emit('updated', prepared.tour);
-    return finish({ tour: prepared.tour, reused: false, ...(outdated ? { rebuilt: true } : {}), ...(regroup ? { regrouped: grouping } : {}) }, source);
+    // New commits: chapters that did not change keep what was written for them.
+    const kept = options.refresh || regroup ? { tour: prepared.tour } : this.carryOver(prepared.tour);
+    this.emit('updated', kept.tour);
+    return finish(
+      {
+        tour: kept.tour,
+        reused: false,
+        ...(outdated ? { rebuilt: true } : {}),
+        ...(regroup ? { regrouped: grouping } : {}),
+        ...(kept.carried ? { carried: kept.carried } : {}),
+      },
+      source,
+    );
+  }
+
+  /**
+   * Keeps the narration of the chapters whose hunks did not change since the last narrated
+   * tour of the same PR, written in the same language, with the same grouping and the same
+   * narration rules: what it says still holds, so only the other chapters are written again.
+   * Each kept narration is checked against the new diff like a new one.
+   */
+  private carryOver(tour: Tour): { tour: Tour; carried?: { from: string; chapters: string[] } } {
+    const previous = this.store
+      .history(prKey(tour.pr), CARRY_HISTORY)
+      .find(
+        (t) =>
+          t.id !== tour.id &&
+          t.format === TOUR_FORMAT &&
+          t.language === tour.language &&
+          t.grouping === tour.grouping &&
+          t.narratorVersion === tour.narratorVersion &&
+          Object.keys(t.narrations).length > 0,
+      );
+    if (!previous) return { tour };
+    const from = { id: previous.id, headSha: previous.pr.headSha };
+    const candidates = carryNarration(previous, this.store.hunkHashes(previous), tour, this.store.hunkHashes(tour));
+    const index = this.diffIndex(tour.id);
+    const narrations: Tour['narrations'] = {};
+    for (const candidate of candidates) {
+      const checked = validateChapterNarration(tour, candidate.chapterId, candidate.narration, index);
+      if (!checked.ok) {
+        this.log(`not keeping the narration of ${candidate.fromChapterId} for ${candidate.chapterId}: ${checked.errors.join('; ')}`);
+        continue;
+      }
+      narrations[candidate.chapterId] = { ...checked.value, narratedAt: candidate.narration.narratedAt, carriedFrom: previous.id };
+    }
+    const chapters = Object.keys(narrations);
+    if (!chapters.length) return { tour: this.save({ ...tour, previous: from }) };
+    this.log(`kept the narration of ${chapters.length} chapters from ${previous.id}`);
+    return { tour: this.save({ ...tour, previous: from, narrations, status: 'narrating' }), carried: { from: previous.id, chapters } };
+  }
+
+  /** What the narrator corrects for a chapter the previous tour of the PR explained differently. */
+  private draft(tour: Tour, chapterId: string): NarrationDraft | undefined {
+    if (!tour.previous) return undefined;
+    const previous = this.store.get(tour.previous.id);
+    if (!previous) return undefined;
+    return draftNarration(previous, this.store.hunkHashes(previous), tour, this.store.hunkHashes(tour), chapterId);
   }
 
   /**
@@ -390,6 +469,90 @@ export class TourService extends EventEmitter<{ updated: [Tour] }> {
       reports = dependencyReports(tour, lines, heads, bases);
     }
     this.log(`compared ${reports.filter((r) => !r.error).length} of ${files.length} lockfiles`);
+    return reports;
+  }
+
+  /**
+   * What the changed schema files and migrations do to the data model. Added files are read
+   * from the diff; a modified schema at its head (its base comes from the head and the diff),
+   * and a Drizzle snapshot from before the PR at the head too.
+   */
+  private async schemas(client: GitHubClient, ref: PrRef, fetched: FetchedDiff, tour: Tour, lines: Map<string, string[]>) {
+    if (!touchesDataModel(tour)) return [];
+    const cache = new Map<string, Promise<string | undefined>>();
+    const read = (path: string, side: 'base' | 'head') => {
+      const key = `${side}:${path}`;
+      let text = cache.get(key);
+      if (!text) {
+        text = (async () => {
+          try {
+            const sha = side === 'head' ? fetched.pr.headSha : await this.baseSha(tour);
+            const found = fetched.source === 'git' ? await gitShow(this.cacheDir, ref.owner, ref.repo, sha, path) : await client.getFileText(ref, path, sha);
+            return found !== undefined && found.length <= MAX_SCHEMA_BYTES ? found : undefined;
+          } catch (error) {
+            this.log(`could not read ${path}: ${(error as Error).message}`);
+            return undefined;
+          }
+        })();
+        cache.set(key, text);
+      }
+      return text;
+    };
+    try {
+      const reports = await schemaReports(tour, lines, read);
+      if (reports.length) this.log(`read the data model from ${reports.length} schema files and migrations`);
+      return reports;
+    } catch (error) {
+      this.log(`could not read the data model: ${(error as Error).message}`);
+      return [];
+    }
+  }
+
+  /**
+   * What the changed CI workflows and agent configuration files can do now, compared with
+   * before. Uses the texts the syntax analysis already read, and reads the rest as lockfiles are.
+   */
+  private async capabilities(client: GitHubClient, ref: PrRef, fetched: FetchedDiff, tour: Tour, lines: Map<string, string[]>, known?: ReadonlyMap<string, SourcePair>) {
+    const files = capabilityFilesOf(tour);
+    if (!files.length) return [];
+    const read = async (path: string, sha: string) => {
+      try {
+        const text = fetched.source === 'git' ? await gitShow(this.cacheDir, ref.owner, ref.repo, sha, path) : await client.getFileText(ref, path, sha);
+        return text !== undefined && text.length <= MAX_CAPABILITY_BYTES ? text : undefined;
+      } catch (error) {
+        this.log(`could not read ${path}: ${(error as Error).message}`);
+        return undefined;
+      }
+    };
+    const heads = new Map<string, string>();
+    const bases = new Map<string, string>();
+    for (const file of files) {
+      const pair = known?.get(file.path);
+      if (pair?.head !== undefined) heads.set(file.path, pair.head);
+      if (pair?.base !== undefined) bases.set(file.oldPath ?? file.path, pair.base);
+      if (file.status === 'added' || file.status === 'removed' || pair?.head !== undefined) continue;
+      const text = await read(file.path, fetched.pr.headSha);
+      if (text !== undefined) heads.set(file.path, text);
+    }
+    let engine: SyntaxEngine | undefined;
+    if (files.some((f) => readsYaml(capabilityKind(f.path)!))) {
+      try {
+        engine = await syntaxEngine(['yaml']);
+      } catch (error) {
+        this.log(`could not load the YAML parser: ${(error as Error).message}`);
+      }
+    }
+    let reports = capabilityReports(tour, lines, heads, bases, engine);
+    const unread = reports.filter((r) => r.error === 'the file could not be read').map((r) => tour.files.find((f) => f.id === r.fileId)!);
+    if (unread.length) {
+      const sha = await this.baseSha(tour);
+      for (const file of unread) {
+        const text = await read(file.oldPath ?? file.path, sha);
+        if (text !== undefined) bases.set(file.oldPath ?? file.path, text);
+      }
+      reports = capabilityReports(tour, lines, heads, bases, engine);
+    }
+    this.log(`compared what ${reports.filter((r) => !r.error).length} CI and agent files can do`);
     return reports;
   }
 
@@ -516,6 +679,49 @@ export class TourService extends EventEmitter<{ updated: [Tour] }> {
     return read;
   }
 
+  /**
+   * What the reader has open in a tour, as text for Claude: the PR, the page and, on a chapter,
+   * the change at the top of their window with its lines, what the tour says about it and
+   * their note on it. Without `pr`, the tour page they looked at last.
+   */
+  currentView(pr?: string, now = new Date()): string {
+    const key = pr ? prKey(parsePrRef(pr)) : undefined;
+    const view = this.store.view(key);
+    if (!view) return key ? `The reader has not opened the tour of ${key} yet.` : 'The reader has not opened a PullSo tour page yet.';
+    const tour = this.store.get(view.tourId);
+    if (!tour) return `The page the reader looked at last belongs to a tour of ${view.prKey} that is no longer stored.`;
+    const minutes = Math.max(0, Math.round((now.getTime() - Date.parse(view.seenAt)) / 60_000));
+    const ago = minutes < 1 ? 'less than a minute ago' : minutes < 120 ? `${minutes} minute${minutes === 1 ? '' : 's'} ago` : `${Math.round(minutes / 60)} hours ago`;
+    const latest = this.store.latest(view.prKey);
+    const lines = [
+      `The reader is on the PullSo tour of ${tour.pr.url} ("${tour.pr.title}"), tour ${tour.id}. Last seen ${ago}.`,
+      ...(minutes >= 30 ? ['That was a while ago: the page may be closed. If the question does not fit it, ask which change they mean.'] : []),
+      ...(latest && latest.id !== tour.id ? [`That page shows an older tour: the PR has new commits since, in tour ${latest.id}.`] : []),
+    ];
+    const pages: Record<string, string> = {
+      overview: 'Page: the overview (why the PR exists, what behaves differently, what could break, how the chapters connect).',
+      files: 'Page: the list of changed files.',
+      summary: 'Page: the closing summary (what to check, and their notes).',
+    };
+    const chapter = tour.chapters.find((c) => c.id === view.page);
+    if (!chapter) return [...lines, pages[view.page] ?? `Page: ${view.page}.`].join('\n');
+    const narration = tour.narrations[chapter.id];
+    lines.push(`Page: chapter ${chapter.id}${narration ? ` "${narration.title}"` : ''}, ${chapter.lines} lines in ${chapter.hunkIds.length} changes. read_chapter reads all of it.`);
+    const hunk = view.hunkId ? tour.hunks.find((h) => h.id === view.hunkId) : undefined;
+    if (!hunk) {
+      lines.push('PullSo does not know which change of the chapter is at the top of their window: the page sends it only with JavaScript on, once they scroll.');
+      return lines.join('\n');
+    }
+    const end = hunk.newStart + Math.max(hunk.newLines, 1) - 1;
+    lines.push(`At the top of their window: ${hunk.id}, ${hunk.path}, lines ${hunk.newStart}-${end} on the PR's head.`);
+    const said = narration ? [...narration.points, ...narration.reviewFocus].filter((p) => p.cites.includes(hunk.id)) : [];
+    if (said.length) lines.push('', 'What the tour says about it:', ...said.map((p) => `- ${p.text}`));
+    const note = this.store.notes(tour).byHunk.get(hunk.id);
+    if (note) lines.push('', `Their note on it: ${note.text}`);
+    lines.push('', renderHunks(tour, [hunk.id], this.store.lines(tour.id, [hunk.id])));
+    return lines.join('\n');
+  }
+
   /** The reader's notes on the latest tour of a PR, as text for Claude. */
   notes(pr: string): string {
     const ref = parsePrRef(pr);
@@ -572,7 +778,10 @@ export class TourService extends EventEmitter<{ updated: [Tour] }> {
     if (chapter.kind === 'noise') {
       return { text: `${chapter.id} is ${chapter.autoTitle.toLowerCase()}: folded in the UI and not meant to be narrated line by line.`, page: 1, pages: 1 };
     }
-    return renderChapter(tour, chapter, this.store.lines(id, chapter.hunkIds), page, undefined, this.store.sources(id));
+    const kept = tour.narrations[chapter.id]?.carriedFrom;
+    const draft = tour.previous && !kept && page <= 1 ? this.draft(tour, chapter.id) : undefined;
+    const before = draft && tour.previous ? renderDraft(draft, tour.previous.headSha.slice(0, 7)) : [];
+    return renderChapter(tour, chapter, this.store.lines(id, chapter.hunkIds), page, undefined, this.store.sources(id), before);
   }
 
   hunks(id: string, hunkIds: string[]): string {
@@ -594,7 +803,9 @@ export class TourService extends EventEmitter<{ updated: [Tour] }> {
     const tour = this.get(id);
     const result = validateChapterNarration(tour, chapterId, input, this.diffIndex(id));
     if (!result.ok) return result;
-    const narrations = { ...tour.narrations, [chapterId]: result.value };
+    // After new commits, the page marks what the narration says that the previous tour did not.
+    const narration = tour.previous ? { ...result.value, news: narrationNews(this.draft(tour, chapterId), result.value) } : result.value;
+    const narrations = { ...tour.narrations, [chapterId]: narration };
     this.save({ ...tour, narrations, status: tour.status === 'ready' ? 'ready' : 'narrating' });
     const warning = result.value.attention === 'careful' ? carefulShareWarning(tour, narrations) : undefined;
     return warning ? { ...result, warnings: [...result.warnings, warning] } : result;

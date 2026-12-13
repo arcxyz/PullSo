@@ -200,7 +200,7 @@ function parseYarn(text: string): Packages {
 }
 
 /** bun.lock is JSON with trailing commas: drop them (outside strings) and parse. */
-function parseJsonc(text: string): unknown {
+export function parseJsonc(text: string): unknown {
   let out = '';
   let inString = false;
   for (let i = 0; i < text.length; i++) {
