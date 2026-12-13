@@ -1,3 +1,5 @@
+import { apiVerdict, describeVerdict } from './api-levels.ts';
+import { describeCapabilities } from './capabilities.ts';
 import { describeDependencies } from './dependencies.ts';
 import { describeSchema } from './schema/index.ts';
 import { FLAG_LABEL } from './facts.ts';
@@ -78,6 +80,8 @@ function hunkSymbolLines(tour: Tour, view: SymbolView, hunk: HunkMeta): string[]
     out.push(`changes: ${listed.join('; ')}${own.length > 8 ? `; and ${own.length - 8} more` : ''}`);
     for (const symbol of own) {
       if (symbol.change === 'declaration' && symbol.before && symbol.after) out.push(`  \`${symbol.qname}\` was: ${symbol.before}\n  now: ${symbol.after}`);
+      const verdict = symbol.change === 'added' ? undefined : apiVerdict(symbol, view.files.get(symbol.fileId)?.syntax);
+      if (verdict && verdict.level !== 'compatible') out.push(`  API, found by code: \`${symbol.qname}\` ${describeVerdict(verdict)}`);
     }
   }
   if (hunk.scope) out.push(`also changes: ${hunk.scope === 'imports' ? 'imports' : 'top-level code outside any definition'}`);
@@ -156,6 +160,10 @@ export function renderIndex(tour: Tour, page = 1, maxChars = 30_000, parts?: Cha
   if (tour.schemas?.length) {
     out.push('The data model, read by code from the changed schema files and migrations (the reader sees it as tables above each file; explain every change marked LOOK and how the migration handles the rows already stored, or say why it is safe):');
     for (const report of tour.schemas) out.push(...describeSchema(report));
+  }
+  if (tour.capabilities?.length) {
+    out.push("What the changed CI workflows and agent settings can do, found by code (the reader sees each list above its file; explain every change marked LOOK, or say why it is safe):");
+    for (const report of tour.capabilities) out.push(...describeCapabilities(report));
   }
   out.push('');
 
@@ -304,6 +312,8 @@ export function renderChapter(
   page = 1,
   pageLines = 700,
   sources: Map<string, string> = new Map(),
+  /** Lines shown on the first page after the header, such as the narration to start from. */
+  before: string[] = [],
 ): ChapterPage {
   const files = new Map(tour.files.map((f) => [f.id, f]));
   const hunks = chapter.hunkIds.map((id) => tour.hunks.find((h) => h.id === id)!).filter(Boolean);
@@ -334,7 +344,8 @@ export function renderChapter(
   const view = symbolView(tour);
   const calls = index === 1 ? renderCalls(tour, view, chapter) : [];
   const body = (pagesOfHunks[index - 1] ?? []).map((h) => renderHunk(tour, view, h, files.get(h.fileId), lines.get(h.id) ?? []));
-  return { text: [...header, '', ...(calls.length ? [calls.join('\n')] : []), ...(tests.length ? [tests.join('\n')] : []), ...body].join('\n\n').replace(/\n\n\n+/g, '\n\n'), page: index, pages };
+  const draft = index === 1 && before.length ? [before.join('\n')] : [];
+  return { text: [...header, '', ...draft, ...(calls.length ? [calls.join('\n')] : []), ...(tests.length ? [tests.join('\n')] : []), ...body].join('\n\n').replace(/\n\n\n+/g, '\n\n'), page: index, pages };
 }
 
 const MAX_CALLERS = 12;

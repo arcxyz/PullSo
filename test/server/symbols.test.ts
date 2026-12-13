@@ -137,8 +137,16 @@ describe('the rest of a tour read with the syntax analysis', () => {
     const list = part(page, '<section class="api-overview">', 'section');
     // Each name may wrap between its words, so a long one does not widen the page on a phone.
     expect(list).toContain('<code>tax<wbr>Rate</code>');
-    const names = [...list.matchAll(/<code>([\w<>]+)<\/code>/g)].map((m) => m[1]!.replaceAll('<wbr>', ''));
+    const rows = list.replace(/<span class="api-level"[\s\S]*?<\/span>/g, '');
+    const names = [...rows.matchAll(/<code>([\w<>]+)<\/code>/g)].map((m) => m[1]!.replaceAll('<wbr>', ''));
     expect(names).toEqual(['taxRate', 'cartTotal', 'summaryLine', 'roundCents']);
+  });
+
+  it('says how each API change affects its callers, found from the declarations', async () => {
+    const list = part(await get(pr), '<section class="api-overview">', 'section');
+    expect(list).toContain('<p class="api-levels"><span data-level="unknown">1 PullSo cannot judge</span> · <span data-level="additive">3 only add</span></p>');
+    expect(list).toContain('<span class="api-level" data-level="additive"><strong>Adds:</strong> new optional parameter <code>region</code></span>');
+    expect(list).toMatch(/<span class="api-level" data-level="unknown"><strong>Cannot tell:<\/strong> moved from another file/);
   });
 
   it('finds a file by the name of a definition it changes', async () => {

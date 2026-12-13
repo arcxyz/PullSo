@@ -47,6 +47,33 @@ describe('JSON API', () => {
   });
 });
 
+describe('what the reader is looking at', () => {
+  it('remembers the page and the change at the top of the window, for Claude', async () => {
+    const view = () => store.view('acme/shop/7');
+    const page = await (await app.request(`${pr}/${c1!.id}`)).text();
+    expect(page).toContain(`data-view="${pr}/view"`);
+    expect(page).toContain(`data-chapter="${c1!.id}"`);
+    expect(view()).toMatchObject({ tourId: tour.id, page: c1!.id });
+    expect(view()?.hunkId).toBeUndefined();
+
+    const hunk = c1!.hunkIds.at(-1)!;
+    expect((await post(`${pr}/view`, { chapter: c1!.id, hunk })).status).toBe(204);
+    expect(view()).toMatchObject({ page: c1!.id, hunkId: hunk });
+    // A live refresh of the same page keeps the change; another page forgets it.
+    await app.request(`${pr}/${c1!.id}`);
+    expect(view()?.hunkId).toBe(hunk);
+    await app.request(`${pr}/summary`);
+    expect(view()).toMatchObject({ page: 'summary' });
+    expect(view()?.hunkId).toBeUndefined();
+
+    // A change that is not in that chapter, or a post from another site, is dropped.
+    expect((await post(`${pr}/view`, { chapter: c2!.id, hunk })).status).toBe(204);
+    expect(view()?.hunkId).toBeUndefined();
+    expect((await post(`${pr}/view`, { chapter: c1!.id, hunk }, 'https://example.com')).status).toBe(403);
+    expect(view()).toMatchObject({ page: 'summary' });
+  });
+});
+
 describe('pages', () => {
   it('renders the overview and every chapter as HTML', async () => {
     const overview = await app.request(pr);

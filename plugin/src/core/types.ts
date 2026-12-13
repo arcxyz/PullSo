@@ -320,6 +320,29 @@ export interface ChapterNarration {
   /** At most one diagram or table, when it replaces points the reader would have to put together. */
   visual?: Visual;
   narratedAt: string;
+  /**
+   * Set when the narration was written for an earlier tour of the same PR, whose chapter had
+   * exactly the same hunks, and kept after new commits: that tour's id.
+   */
+  carriedFrom?: string;
+  /** What this narration says that the previous tour of the same PR did not, when the tour has one. */
+  news?: NarrationNews;
+}
+
+/**
+ * What a chapter's narration says that the previous tour of the same PR did not: the page marks
+ * it as new since that tour's commit. Wording that stayed the same is not marked.
+ */
+export interface NarrationNews {
+  /** No chapter of the previous tour had any of this chapter's files. */
+  chapter?: true;
+  summary?: true;
+  /** Indexes of the points and review focus items that are new or reworded. */
+  points: number[];
+  reviewFocus: number[];
+  /** Ids of the tests whose entry is new or reworded. */
+  tests: string[];
+  visual?: true;
 }
 
 /** Calls or messages that cross files, in order, drawn as a sequence diagram with a list beside it. */
@@ -442,6 +465,13 @@ export interface Tour {
   grouping?: 'folders';
   /** Who wrote the narration, e.g. "claude-code" or "anthropic-api". */
   narrator?: string;
+  /** Version of the PullSo whose narration rules the narration follows. Narration carries over to a newer tour only with the same version. */
+  narratorVersion?: string;
+  /**
+   * The earlier tour of the same PR whose narration this one starts from: chapters with the same
+   * changes keep it, and the narrator corrects it for the others.
+   */
+  previous?: { id: string; headSha: string };
   /** Test cases the PR adds, changes or removes, in file order. */
   tests?: TestCase[];
   /** Ids of changed code files that no test in the PR mentions, imports or sits next to. */
@@ -450,6 +480,8 @@ export interface Tour {
   dependencies?: DependencyReport[];
   /** What each changed database schema file does to the tables, columns and enums. */
   schemas?: SchemaReport[];
+  /** What each changed CI workflow or agent configuration file can do now that it could not before, and the reverse. */
+  capabilities?: CapabilityReport[];
   /** Definitions the PR adds, removes or changes, in the files PullSo parsed. */
   symbols?: TourSymbol[];
   /** Hunks that use a symbol other hunks change. */
@@ -540,6 +572,72 @@ export interface SchemaReport {
   skipped?: string[];
   /** An existing migration was edited: databases that already ran it do not get the change. */
   edited?: boolean;
+  /** Why the file could not be compared, when it could not. */
+  error?: string;
+}
+
+/** Which kind of file a capability report reads. */
+export type CapabilityKind = 'workflow' | 'action' | 'agent-settings' | 'mcp' | 'plugin' | 'hooks' | 'agent-tools';
+
+/** One thing a CI workflow or an agent configuration lets run, use or reach. */
+export type CapabilityAspect =
+  | 'trigger'
+  | 'permission'
+  | 'secret'
+  | 'action'
+  | 'ignored-failure'
+  | 'download-run'
+  | 'untrusted-input'
+  | 'pr-checkout'
+  | 'allow'
+  | 'ask'
+  | 'deny'
+  | 'mode'
+  | 'directory'
+  | 'hook'
+  | 'env'
+  | 'mcp-server'
+  | 'tool'
+  | 'command';
+
+/** Why PullSo asks the reviewer to look at a capability change. */
+export type CapabilityRisk =
+  | 'privileged-trigger'
+  | 'write'
+  | 'all-secrets'
+  | 'unpinned'
+  | 'ignores-failure'
+  | 'download-run'
+  | 'untrusted-input'
+  | 'pr-code'
+  | 'broad-rule'
+  | 'deny-removed'
+  | 'bypass'
+  | 'runs-command'
+  | 'new-server'
+  | 'all-tools';
+
+/** A capability the PR adds, removes or changes in one file. */
+export interface CapabilityChange {
+  aspect: CapabilityAspect;
+  change: 'added' | 'removed' | 'changed';
+  /** What it names: an event, a permission scope, a secret, an action, a rule, a server. */
+  name: string;
+  /** Its value before and after, when it has one other than its name (a level, a version, a command). */
+  from?: string;
+  to?: string;
+  /** The job, step or event it belongs to. */
+  where?: string;
+  /** Set when the change needs a careful look, found by code. */
+  risk?: CapabilityRisk;
+}
+
+/** What one CI workflow or agent configuration file can do after the PR, compared with before. */
+export interface CapabilityReport {
+  fileId: string;
+  path: string;
+  kind: CapabilityKind;
+  changes: CapabilityChange[];
   /** Why the file could not be compared, when it could not. */
   error?: string;
 }
