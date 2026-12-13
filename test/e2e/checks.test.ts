@@ -14,8 +14,10 @@ import { startServer, type RunningServer } from '../../plugin/src/server/index.t
 import { demoHeadFile, demoTour, narrateFirstChapter } from '../fixtures/demo-tour.ts';
 import { ciHeadFile, ciTour } from '../fixtures/ci-tour.ts';
 import { docsFileBytes, docsHeadFile, docsTour } from '../fixtures/docs-tour.ts';
+import { drizzleTour } from '../fixtures/drizzle-tour.ts';
 import { mapTour } from '../fixtures/map-tour.ts';
 import { partsTour } from '../fixtures/parts-tour.ts';
+import { schemaTour } from '../fixtures/schema-tour.ts';
 import { narrateApiChapter, symbolsHeadFile, symbolsTour } from '../fixtures/symbols-tour.ts';
 
 const AXE = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
@@ -38,7 +40,7 @@ beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), 'pullso-checks-'));
   store = new TourStore(join(dir, 'tours.db'));
   const tours: Tour[] = [];
-  for (const prepared of [demoTour(), docsTour(), mapTour(), partsTour(), await symbolsTour(), await ciTour()]) {
+  for (const prepared of [demoTour(), docsTour(), mapTour(), partsTour(), await symbolsTour(), await ciTour(), await schemaTour(), await drizzleTour()]) {
     store.save(prepared);
     tours.push(prepared.tour);
   }
