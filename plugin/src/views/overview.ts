@@ -6,6 +6,7 @@ import { empty, html, langAttr, rich } from './html.ts';
 import type { TourLinks } from './layout.ts';
 import { capabilitySummary } from './capabilities.ts';
 import { dependencySummary } from './packages.ts';
+import { schemaSummary } from './schema.ts';
 import { attentionOf, mainChapters, type ReviewState } from './sidebar.ts';
 import { overviewApi, symbolsOf } from './symbols.ts';
 import { chapterHeading, type Texts } from './texts.ts';
@@ -220,6 +221,24 @@ export function overview(texts: Texts, links: TourLinks, tour: Tour, review: Rev
               ${chapter ? html`<a href="${links.chapter(chapter)}#file-${report.fileId}"><code>${report.path}</code></a>` : html`<code>${report.path}</code>`}
               <span>${report.error ? t('deps.error', { message: report.error }) : dependencySummary(texts, report)}</span>
               ${risky ? html`<span class="deps-risky">${t('deps.risky', { count: risky })}</span>` : empty}
+            </li>`;
+          })}
+        </ul>
+      </section>`
+    : empty}
+
+  ${tour.schemas?.length
+    ? html`<section class="packages schemas">
+        <h2>${t('overview.schemas')}</h2>
+        <ul>
+          ${tour.schemas.map((report) => {
+            const hunk = firstHunk(report.fileId);
+            const chapter = hunk ? links.chapterOf(hunk) : undefined;
+            const risky = report.changes.filter((c) => c.risk).length;
+            return html`<li>
+              ${chapter ? html`<a href="${links.chapter(chapter)}#file-${report.fileId}"><code>${report.path}</code></a>` : html`<code>${report.path}</code>`}
+              <span>${report.error ? t('schema.error', { message: report.error }) : schemaSummary(texts, report)}</span>
+              ${risky ? html`<span class="deps-risky">${t('schema.risky', { count: risky })}</span>` : empty}
             </li>`;
           })}
         </ul>

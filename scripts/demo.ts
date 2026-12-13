@@ -9,8 +9,10 @@ import { startServer, tourUrl } from '../plugin/src/server/index.ts';
 import { demoHeadFile, demoTour, narrateFirstChapter } from '../test/fixtures/demo-tour.ts';
 import { ciHeadFile, ciTour } from '../test/fixtures/ci-tour.ts';
 import { docsFileBytes, docsHeadFile, docsTour } from '../test/fixtures/docs-tour.ts';
+import { drizzleTour } from '../test/fixtures/drizzle-tour.ts';
 import { mapTour } from '../test/fixtures/map-tour.ts';
 import { partsTour } from '../test/fixtures/parts-tour.ts';
+import { schemaTour } from '../test/fixtures/schema-tour.ts';
 import { narrateApiChapter, symbolsHeadFile, symbolsTour } from '../test/fixtures/symbols-tour.ts';
 
 const store = new TourStore(join(mkdtempSync(join(tmpdir(), 'pullso-demo-')), 'pullso.db'));
@@ -40,6 +42,12 @@ store.update({
 // Another changes what CI and agents may do.
 const ci = await ciTour();
 store.save(ci);
+// And two change the data model, shown as tables: a Prisma schema with its migration, and
+// Drizzle tables with the migration and snapshot drizzle-kit generated.
+const schema = await schemaTour();
+store.save(schema);
+const drizzle = await drizzleTour();
+store.save(drizzle);
 const server = await startServer({
   store,
   version: 'demo',
@@ -52,6 +60,8 @@ console.log(`Documents, images and packages: ${tourUrl(server.url, docs.tour)}`)
 console.log(`Chapter map and test coverage: ${tourUrl(server.url, linked.tour)}`);
 console.log(`Read with the syntax analysis: ${tourUrl(server.url, parsed.tour)}`);
 console.log(`The parts of a huge PR: ${tourUrl(server.url, huge.tour)}`);
+console.log(`The data model: ${tourUrl(server.url, schema.tour)}`);
+console.log(`The data model with Drizzle: ${tourUrl(server.url, drizzle.tour)}`);
 console.log(`What CI and agents can do: ${tourUrl(server.url, ci.tour)}`);
 
 const delay = Number(process.env.DEMO_NARRATE_AFTER_MS ?? 4000);

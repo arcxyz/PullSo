@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events';
 import { capabilityFilesOf, capabilityKind, capabilityReports, MAX_CAPABILITY_BYTES, readsYaml } from './capabilities.ts';
 import { carryNarration, draftNarration, narrationNews, renderDraft, type NarrationDraft } from './carry.ts';
 import { dependencyReports, lockfilesOf, MAX_LOCKFILE_BYTES } from './dependencies.ts';
+import { MAX_SCHEMA_BYTES, schemaReports, touchesDataModel } from './schema/index.ts';
 import { gitShow, gitShowBytes, gitShowMany } from './git.ts';
 import { GitHubClient, resolveGitHubAuth } from './github.ts';
 import {
@@ -280,6 +281,8 @@ export class TourService extends EventEmitter<{ updated: [Tour] }> {
     const prepared = buildTour(fetched, sources, syntax);
     const dependencies = await this.dependencies(client, ref, fetched, prepared.tour, prepared.lines);
     if (dependencies.length) prepared.tour.dependencies = dependencies;
+    const schemas = await this.schemas(client, ref, fetched, prepared.tour, prepared.lines);
+    if (schemas.length) prepared.tour.schemas = schemas;
     const capabilities = await this.capabilities(client, ref, fetched, prepared.tour, prepared.lines, syntax?.texts);
     if (capabilities.length) prepared.tour.capabilities = capabilities;
     prepared.tour.narrator = this.narrator;
@@ -467,6 +470,42 @@ export class TourService extends EventEmitter<{ updated: [Tour] }> {
     }
     this.log(`compared ${reports.filter((r) => !r.error).length} of ${files.length} lockfiles`);
     return reports;
+  }
+
+  /**
+   * What the changed schema files and migrations do to the data model. Added files are read
+   * from the diff; a modified schema at its head (its base comes from the head and the diff),
+   * and a Drizzle snapshot from before the PR at the head too.
+   */
+  private async schemas(client: GitHubClient, ref: PrRef, fetched: FetchedDiff, tour: Tour, lines: Map<string, string[]>) {
+    if (!touchesDataModel(tour)) return [];
+    const cache = new Map<string, Promise<string | undefined>>();
+    const read = (path: string, side: 'base' | 'head') => {
+      const key = `${side}:${path}`;
+      let text = cache.get(key);
+      if (!text) {
+        text = (async () => {
+          try {
+            const sha = side === 'head' ? fetched.pr.headSha : await this.baseSha(tour);
+            const found = fetched.source === 'git' ? await gitShow(this.cacheDir, ref.owner, ref.repo, sha, path) : await client.getFileText(ref, path, sha);
+            return found !== undefined && found.length <= MAX_SCHEMA_BYTES ? found : undefined;
+          } catch (error) {
+            this.log(`could not read ${path}: ${(error as Error).message}`);
+            return undefined;
+          }
+        })();
+        cache.set(key, text);
+      }
+      return text;
+    };
+    try {
+      const reports = await schemaReports(tour, lines, read);
+      if (reports.length) this.log(`read the data model from ${reports.length} schema files and migrations`);
+      return reports;
+    } catch (error) {
+      this.log(`could not read the data model: ${(error as Error).message}`);
+      return [];
+    }
   }
 
   /**

@@ -156,6 +156,7 @@ In the languages PullSo parses (see [How it works](#how-it-works)):
 - It also shows what the rendered page hides from you but not from an AI agent: HTML comments, invisible characters and removed HTML.
 - A changed image shows before and after.
 - A changed lockfile gets a list of the packages it adds, removes, upgrades and downgrades. New major versions, install scripts and packages from outside the registry come first.
+- A change to the database shows as the tables and enums it adds, removes or changes, with each column, relation, index or value that changes, and marks what puts the rows already stored at risk: a dropped table or column, a new required column without a default, a column that becomes required, a changed or redefined type, a new unique rule, check or foreign key, a removed enum value, or rows the migration deletes. PullSo compares a Prisma schema, or Drizzle's snapshots, before and after; it reads SQL, Laravel and Kysely migrations statement by statement, and says when an existing migration was edited. A schema and its migration share a chapter.
 
 ### CI and agents
 
