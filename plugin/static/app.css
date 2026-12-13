@@ -204,6 +204,23 @@ a.button.primary,
   padding: 0 7px;
 }
 
+/* Narration that is new or reworded since the previous tour of the PR. */
+.news-badge {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
+  padding: 0 6px;
+  border-radius: 999px;
+  color: var(--accent);
+  background: var(--accent-soft);
+  vertical-align: 1px;
+}
+
+.news {
+  color: var(--accent);
+}
+
 .focus {
   padding: 12px 14px;
   border-radius: 8px;

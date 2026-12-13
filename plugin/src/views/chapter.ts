@@ -8,7 +8,7 @@ import { signatureChanges } from '../core/visuals.ts';
 import { noteSlot, renderPatch, revealInvisible, type NoteAnchor } from './diff.ts';
 import { empty, html, inPlace, langAttr, raw, rich, type Html } from './html.ts';
 import type { TourLinks } from './layout.ts';
-import { points } from './overview.ts';
+import { newBadge, newsOf, points, previousCommit } from './overview.ts';
 import { dependencyCard } from './packages.ts';
 import { isMarkdownPath } from './prose.ts';
 import { attentionOf, type ReviewState } from './sidebar.ts';
@@ -167,6 +167,11 @@ export function chapterView(texts: Texts, links: TourLinks, data: ChapterData): 
   const ids = new Set(chapter.hunkIds);
   const tests = (tour.tests ?? []).filter((test) => ids.has(test.hunkIds[0]!));
   const testNotes = new Map((narration?.tests ?? []).map((n) => [n.test, n]));
+  // What the narration says that the previous tour of the PR did not.
+  const commit = previousCommit(tour);
+  const news = commit ? newsOf(narration) : undefined;
+  const fresh = news === 'updated' && commit ? narration?.news : undefined;
+  const badge = (on: boolean | undefined) => (on && commit ? html`${newBadge(texts, commit)} ` : empty);
 
   const sections = (prefs.testsFirst ? [['tests', testGroups] as const, ['code', codeGroups] as const] : [['code', codeGroups] as const, ['tests', testGroups] as const]).filter(
     ([, list]) => list.length,
@@ -245,11 +250,12 @@ export function chapterView(texts: Texts, links: TourLinks, data: ChapterData): 
         : empty}
       <span>${t('chapter.size', { lines: chapter.lines, files: groups.length })}</span>
       ${testLines && codeGroups.length ? html`<span>${t('chapter.testLines', { count: testLines })}</span>` : empty}
+      ${news && commit ? html`<span class="news">${t(news === 'chapter' ? 'news.chapter' : 'news.updated', { commit })}</span>` : empty}
     </div>
     <h1${langAttr(narration ? tour.language : undefined)}>${heading.main}</h1>
     ${heading.full ? html`<p class="where">${heading.full}</p>` : empty}
     ${narration
-      ? html`<p class="summary"${langAttr(tour.language)}>${rich(narration.summary)}</p>`
+      ? html`<p class="summary"${langAttr(tour.language)}>${badge(fresh?.summary)}${rich(narration.summary)}</p>`
       : chapter.kind !== 'noise' && chapter.kind !== 'mechanical'
         ? html`<p class="pending">${t('chapter.pending')}</p>`
         : empty}
@@ -282,10 +288,12 @@ export function chapterView(texts: Texts, links: TourLinks, data: ChapterData): 
     : empty}
 
   ${narration?.reviewFocus.length
-    ? html`<section class="focus"><h2>${t('chapter.focus')}</h2>${points(texts, links, narration.reviewFocus, tour.language)}</section>`
+    ? html`<section class="focus"><h2>${t('chapter.focus')}</h2>${points(texts, links, narration.reviewFocus, tour.language, fresh && commit ? { items: fresh.reviewFocus, commit } : undefined)}</section>`
     : empty}
-  ${narration?.visual ? html`<div class="chapter-visual">${chapterVisual(texts, links, tour, chapter.id, narration.visual)}</div>` : empty}
-  ${narration?.points.length ? html`<section class="what"><h2>${t('chapter.points')}</h2>${points(texts, links, narration.points, tour.language)}</section>` : empty}
+  ${narration?.visual ? html`<div class="chapter-visual">${chapterVisual(texts, links, tour, chapter.id, narration.visual, badge(fresh?.visual))}</div>` : empty}
+  ${narration?.points.length
+    ? html`<section class="what"><h2>${t('chapter.points')}</h2>${points(texts, links, narration.points, tour.language, fresh && commit ? { items: fresh.points, commit } : undefined)}</section>`
+    : empty}
 
   ${data.missing ? html`<p class="muted">${t('chapter.tooBig', { count: data.missing })}</p>` : empty}
 
@@ -316,7 +324,7 @@ export function chapterView(texts: Texts, links: TourLinks, data: ChapterData): 
             <span class="muted">${key === 'tests' ? t('chapter.testLines', { count: lineCount(list) }) : t('chapter.size', { lines: lineCount(list), files: list.length })}</span>
           </h2>`
         : empty}
-      ${key === 'tests' && tests.length ? testTable(texts, links, tour, tests, testNotes, Boolean(narration)) : empty}
+      ${key === 'tests' && tests.length ? testTable(texts, links, tour, tests, testNotes, Boolean(narration), fresh && commit ? { ids: fresh.tests, commit } : undefined) : empty}
       <div class="files">${list.map((group) => fileBlock(texts, links, data, group, tests, testNotes, parts(group.file)))}</div>
     </section>`,
   )}
@@ -337,7 +345,15 @@ const TESTS_SHOWN = 5;
  * The chapter's tests as one table: what each verifies, the ones with a warning or a concern
  * first. The same words sit in the diff under each test's first line.
  */
-function testTable(texts: Texts, links: TourLinks, tour: Tour, tests: TestCase[], notes: Map<string, TestNarration>, narrated: boolean) {
+function testTable(
+  texts: Texts,
+  links: TourLinks,
+  tour: Tour,
+  tests: TestCase[],
+  notes: Map<string, TestNarration>,
+  narrated: boolean,
+  fresh?: { ids: readonly string[]; commit: string },
+) {
   const { t } = texts;
   const flagged = (test: TestCase) => Boolean(notes.get(test.id)?.concern) || test.warnings.some((w) => WARN.has(w.kind));
   const ordered = [...tests.filter(flagged), ...tests.filter((test) => !flagged(test))];
@@ -352,7 +368,7 @@ function testTable(texts: Texts, links: TourLinks, tour: Tour, tests: TestCase[]
       </th>
       <td>
         ${note
-          ? html`<span class="checks"${langAttr(tour.language)}>${rich(note.checks)}</span>
+          ? html`<span class="checks"${langAttr(tour.language)}>${fresh?.ids.includes(test.id) ? html`${newBadge(texts, fresh.commit)} ` : empty}${rich(note.checks)}</span>
             ${note.concern ? html`<p class="concern"${langAttr(tour.language)}><span class="concern-label">${t('test.concern')}</span> ${rich(note.concern)}</p>` : empty}`
           : test.status === 'removed'
             ? html`<span class="muted">${t('test.removedNote')}</span>`

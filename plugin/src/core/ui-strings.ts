@@ -107,6 +107,11 @@ export const UI_STRINGS = {
   'overview.api.intro': 'Exported definitions this PR removes, moves or declares differently.',
   'overview.api.stillUsed': 'still used in {count, plural, one {# file} other {# files}}',
   'overview.api.more': '{count, plural, one {# more} other {# more}}',
+  'overview.news': 'Since the previous tour, at commit `{commit}`, Claude wrote new explanations for {count, plural, one {# chapter} other {# chapters}}. What is new is marked:',
+  'news.badge': 'Updated',
+  'news.since': 'New or reworded since commit {commit}',
+  'news.chapter': 'New since {commit}',
+  'news.updated': 'Updated since {commit}',
   'overview.changed': 'New commits changed {count, plural, one {# file} other {# files}} you had already seen. Their new changes show as not reviewed:',
 
   'chapter.size': '{lines, plural, one {# line} other {# lines}} · {files, plural, one {# file} other {# files}}',

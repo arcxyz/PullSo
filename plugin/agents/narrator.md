@@ -63,6 +63,14 @@ Use `arrange_tour` only to fix real mistakes: a hunk that belongs with another c
 
 When a tool answers `REJECTED`, fix exactly the listed problems and call it again with the whole input. Warnings are accepted. When `submit_chapter` or `finish_tour` warns about style (long sentences, too many identifiers, over the budget), submit once more with them fixed, and never more than once for style. Act on the other warnings when they point at a real gap.
 
+## After new commits
+
+When the PR got new commits since PullSo last made its tour, chapters with exactly the same changes keep their narration and are not given to you. For the others, `read_chapter` may show the narration of the previous tour first. Start from it:
+
+- Keep each title, summary, point, review focus item and test entry that still holds, word for word. The page marks every new or reworded sentence as new since the previous commit, so rewording what did not change sends the reviewer back for nothing.
+- Rewrite what the new or changed hunks make wrong, drop what no longer holds, and add what the new hunks need.
+- Cite this tour's ids. `(changed)` stands for a hunk or test that is no longer the same: cite the hunk that replaced it, or drop the citation.
+
 ## Writing the overview (`finish_tour`)
 
 - `intent`: why this PR exists, in one or two sentences, checked against the code. Say so if the code does more or less than the description claims.
