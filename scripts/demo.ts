@@ -29,7 +29,14 @@ store.save(huge);
 // Its API chapter has a sequence that says how the PR changes each step.
 const parsed = await symbolsTour();
 store.save(parsed);
-narrateApiChapter(store, parsed.tour);
+const narrated = narrateApiChapter(store, parsed.tour);
+// As if the PR had new commits since an earlier tour: the page marks what is new in the narration.
+const api = Object.keys(narrated.narrations)[0]!;
+store.update({
+  ...narrated,
+  previous: { id: `${narrated.id.split('/').slice(0, 3).join('/')}/1a2b3c4d5e6f`, headSha: '1a2b3c4d5e6f'.padEnd(40, '0') },
+  narrations: { ...narrated.narrations, [api]: { ...narrated.narrations[api]!, news: { points: [0], reviewFocus: [], tests: [], visual: true } } },
+});
 // Another changes what CI and agents may do.
 const ci = await ciTour();
 store.save(ci);

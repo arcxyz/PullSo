@@ -2,9 +2,10 @@
 // header), an outline of what a chapter changes, its API changes with the changed code that
 // uses them, and the PR's API changes on the overview.
 import { diffWordsWithSpace } from 'diff';
+import { apiVerdict, type ApiLevel, type ApiVerdict } from '../core/api-levels.ts';
 import type { Chapter, FileChange, HunkMeta, SymbolChange, SymbolKind, SymbolUse, Tour, TourSymbol } from '../core/types.ts';
 import type { SignatureChange } from '../core/visuals.ts';
-import { breakable, empty, html, type Html } from './html.ts';
+import { breakable, empty, html, rich, type Html } from './html.ts';
 import type { TourLinks } from './layout.ts';
 import type { Texts } from './texts.ts';
 
@@ -79,6 +80,19 @@ export const kindText = (texts: Texts, kind: SymbolKind, count = 1) => texts.t(`
 
 /** The +, −, ± or → before a definition; the words that say the same are next to it or read by screen readers. */
 export const changeMark = (change: SymbolChange) => html`<span class="mark mark-${TONE[change]}" aria-hidden="true">${MARK[change]}</span>`;
+
+/** How a change to an exported definition affects its callers, for the API lists. New definitions only add, so they show none. */
+export function verdictOf(symbols: Symbols, symbol: TourSymbol): ApiVerdict | undefined {
+  if (symbol.change === 'added') return undefined;
+  return apiVerdict(symbol, symbols.files.get(symbol.fileId)?.syntax);
+}
+
+/** "Can break callers: new required parameter `region`". */
+export function levelTag(texts: Texts, verdict: ApiVerdict | undefined): Html {
+  if (!verdict) return empty;
+  const names = (verdict.names ?? []).map((n) => `\`${n.replaceAll('`', '')}\``).join(', ');
+  return html`<span class="api-level" data-level="${verdict.level}"><strong>${texts.t(`api.level.${verdict.level}`)}</strong> ${rich(texts.t(`api.reason.${verdict.reason}`, { names, count: verdict.names?.length ?? 0 }))}</span>`;
+}
 
 const exportedPill = (texts: Texts, symbol: TourSymbol) =>
   symbol.exported ? html`<span class="pill" title="${texts.t('symbol.exported.hint')}">${texts.t('symbol.exported')}</span>` : empty;
@@ -200,6 +214,7 @@ export function chapterOutline(texts: Texts, links: TourLinks, symbols: Symbols,
           : html`<code>${breakable(first.qname)}</code> <span aria-hidden="true">…</span> <code>${breakable(last.qname)}</code>`}
       ${exportedPill(texts, first)}
       <span class="change">${changeText(texts, symbols, first)}</span>
+      ${!run && apiChange(first) ? levelTag(texts, verdictOf(symbols, first)) : empty}
       ${row.members ? html`<span class="muted">${t('symbol.members', { count: row.members })}</span>` : empty}
       <span class="chips">${hunks.slice(0, 4).map((id) => html`<a class="chip" href="${links.hunk(id)}">${id}</a>`)}${hunks.length > 4 ? html`<span class="muted">…</span>` : empty}</span>
       ${!run && declared(first) ? html`<code class="declaration">${declarationDiff(first.before!, first.after!)}</code>` : empty}
@@ -226,6 +241,9 @@ function apiChange(symbol: TourSymbol): boolean {
   if (symbol.movedFrom) return true;
   return symbol.change === 'moved-edited' && symbol.before !== symbol.after;
 }
+
+/** Changes that can break callers come first; the rest keep the order of the tour. */
+const LEVEL_ORDER: Record<ApiLevel, number> = { breaking: 0, unknown: 1, additive: 1, compatible: 1 };
 
 const API_ORDER: Record<SymbolChange, number> = { removed: 0, declaration: 1, 'moved-edited': 2, moved: 2, added: 3, body: 4, layout: 4 };
 
@@ -331,11 +349,23 @@ export function overviewApi(texts: Texts, links: TourLinks, symbols: Symbols): H
   const list = symbols.list
     .filter((s) => !owner.has(s.id) && apiChange(s) && s.change !== 'added')
     .map((symbol) => ({ symbol, stillUsed: symbol.change === 'removed' ? files(symbol) : 0 }))
-    .sort((a, b) => Number(b.stillUsed > 0) - Number(a.stillUsed > 0) || API_ORDER[a.symbol.change] - API_ORDER[b.symbol.change] || place(a.symbol) - place(b.symbol));
+    .sort(
+      (a, b) =>
+        Number(b.stillUsed > 0) - Number(a.stillUsed > 0) ||
+        LEVEL_ORDER[verdictOf(symbols, a.symbol)?.level ?? 'compatible'] - LEVEL_ORDER[verdictOf(symbols, b.symbol)?.level ?? 'compatible'] ||
+        API_ORDER[a.symbol.change] - API_ORDER[b.symbol.change] ||
+        place(a.symbol) - place(b.symbol),
+    );
   if (!list.length) return empty;
+  const verdicts = new Map(list.map(({ symbol }) => [symbol.id, verdictOf(symbols, symbol)]));
+  const count = (level: ApiLevel) => [...verdicts.values()].filter((v) => v?.level === level).length;
+  const counts = (['breaking', 'unknown', 'additive', 'compatible'] as const).filter((level) => count(level));
   return html`<section class="api-overview">
     <h2>${t('overview.api')}</h2>
     <p class="muted">${t('overview.api.intro')}</p>
+    ${counts.length
+      ? html`<p class="api-levels">${counts.map((level, i) => html`${i ? ' · ' : ''}<span data-level="${level}">${t(`api.count.${level}`, { count: count(level) })}</span>`)}</p>`
+      : empty}
     <ul>
       ${list.slice(0, OVERVIEW_SHOWN).map(({ symbol, stillUsed }) => {
         const hunk = symbol.hunkIds[0]!;
@@ -345,6 +375,7 @@ export function overviewApi(texts: Texts, links: TourLinks, symbols: Symbols): H
           <span class="kind">${kindText(texts, symbol.kind)}</span>
           <code>${breakable(symbol.qname)}</code>
           <span class="change">${changeText(texts, symbols, symbol)}</span>
+          ${levelTag(texts, verdicts.get(symbol.id))}
           ${stillUsed ? html`<span class="tag tag-flag">${t('overview.api.stillUsed', { count: stillUsed })}</span>` : empty}
           <span class="muted" title="${file?.path ?? ''}">${fileName(file?.path ?? '')}</span>
           <a class="chip" href="${links.hunk(hunk)}">${symbols.chapterOf.get(hunk)?.id ?? hunk}</a>

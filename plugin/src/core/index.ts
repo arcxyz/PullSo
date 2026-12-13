@@ -27,7 +27,7 @@ export {
 export { WORD_BUDGET, chapterStyleWarnings, overviewStyleWarnings, wordCount } from './style.ts';
 export { languageLabel, resolveLanguage, tryResolveLanguage, type Language } from './language.ts';
 export { renderChapter, renderChecks, renderHunks, renderIndex, renderPrHeader } from './render.ts';
-export { TourStore, defaultCacheDir, type Marks, type Note, type Notes, type TourSummary } from './store.ts';
+export { TourStore, defaultCacheDir, type Marks, type Note, type Notes, type ReaderView, type TourSummary } from './store.ts';
 export { buildTour, chaptersToNarrate, fetchPrDiff, narrationBatches, refreshStats, type FetchedDiff } from './tour.ts';
 export { TourService, readUiTranslation, uiTranslationUpdatedAt, type LanguageSource, type PrepareOptions, type PrepareResult, type TourServiceOptions, type TourStatus, type UiTranslation } from './service.ts';
 export {

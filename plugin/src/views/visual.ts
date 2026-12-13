@@ -284,9 +284,9 @@ export function coverageTable(texts: Texts, links: TourLinks, tour: Tour, covera
   </table>`;
 }
 
-function caseTable(texts: Texts, links: TourLinks, visual: TableVisual, lang: string | undefined) {
+function caseTable(texts: Texts, links: TourLinks, visual: TableVisual, lang: string | undefined, mark: Html) {
   return html`<figure class="visual visual-table">
-    <figcaption${langAttr(lang)}>${visual.caption}</figcaption>
+    <figcaption${langAttr(lang)}>${mark}${visual.caption}</figcaption>
     <table class="case-table"${langAttr(lang)}>
       <thead><tr>${visual.columns.map((column) => html`<th scope="col">${column}</th>`)}<th scope="col" class="cites-col"><span class="sr-only">${texts.t('visual.cites')}</span></th></tr></thead>
       <tbody>
@@ -309,7 +309,7 @@ const STEP_CHANGES: readonly StepChange[] = ['new', 'changed', 'removed', 'same'
  * lanes; on a narrow one, a line of the list. A step says whether the PR adds it, changes it,
  * removes it or leaves it as it was, when the code tells, and when no call backs it.
  */
-function sequenceFigure(texts: Texts, links: TourLinks, tour: Tour, chapterId: string, visual: SequenceVisual): Html {
+function sequenceFigure(texts: Texts, links: TourLinks, tour: Tour, chapterId: string, visual: SequenceVisual, mark: Html): Html {
   const { t } = texts;
   const lang = tour.language;
   const facts = sequenceFacts(tour, visual);
@@ -356,7 +356,7 @@ function sequenceFigure(texts: Texts, links: TourLinks, tour: Tour, chapterId: s
   ];
 
   return html`<figure class="visual sequence-figure" id="visual-${chapterId}">
-    <figcaption${langAttr(lang)}>${visual.caption}</figcaption>
+    <figcaption${langAttr(lang)}>${mark}${visual.caption}</figcaption>
     ${legend.length ? html`<ul class="sequence-legend">${legend}</ul>` : empty}
     <div class="sequence lanes-${lanes}">
       <ul class="sequence-heads" aria-label="${t('sequence.participants')}">${heads}</ul>
@@ -365,8 +365,8 @@ function sequenceFigure(texts: Texts, links: TourLinks, tour: Tour, chapterId: s
   </figure>`;
 }
 
-/** The narrator's visual of one chapter: a sequence of steps, or a table of cases. */
-export function chapterVisual(texts: Texts, links: TourLinks, tour: Tour, chapterId: string, visual: Visual): Html {
-  if (visual.kind === 'table') return caseTable(texts, links, visual, tour.language);
-  return sequenceFigure(texts, links, tour, chapterId, visual);
+/** The narrator's visual of one chapter: a sequence of steps, or a table of cases. `mark` goes before its caption. */
+export function chapterVisual(texts: Texts, links: TourLinks, tour: Tour, chapterId: string, visual: Visual, mark: Html = empty): Html {
+  if (visual.kind === 'table') return caseTable(texts, links, visual, tour.language, mark);
+  return sequenceFigure(texts, links, tour, chapterId, visual, mark);
 }

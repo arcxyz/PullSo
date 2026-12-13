@@ -47,6 +47,8 @@ Start a tour:
 
 In a few seconds, PullSo gives you a local link, like `http://127.0.0.1:4317/owner/repo/pull/123`. You can read the chapters right away. Titles and explanations appear while Claude writes them.
 
+In the Claude desktop app, Claude also opens the tour in the Browser pane, next to the conversation. Press Cmd+Shift+B (Ctrl+Shift+B on Windows) if the pane is hidden.
+
 ### Update
 
 Claude Code does not update PullSo on its own. To get the latest version:
@@ -94,6 +96,7 @@ Each chapter starts with one sentence: what changes and why it matters. Then com
 - Mark each file as **Seen**. A chapter is reviewed when all its files are seen.
 - **More context** shows 20 more lines around a change.
 - Write **notes** for yourself on any change. Ask Claude to draft review comments from them.
+- Ask Claude about the change you are reading, like "why does this retry twice?", without naming it: PullSo tells Claude which page and which change you have open.
 - **All files** lists every file in the pull request. Filter it by path, or by the name of a function, class or rule a file changes.
 - At the end, a **summary** collects what to check and your notes.
 
@@ -107,7 +110,7 @@ Each chapter starts with one sentence: what changes and why it matters. Then com
 | `v` | Mark the file at the top as seen |
 | `?` | Show all shortcuts |
 
-Run the command again on the same pull request to open its tour. After new commits, PullSo builds a new tour. It keeps your marks on everything the new commits did not touch.
+Run the command again on the same pull request to open its tour. After new commits, PullSo builds a new tour. It keeps your marks on everything the new commits did not touch. Chapters whose changes are the same keep their explanations. Claude corrects the others from what it wrote before, and the tour marks what is new since then.
 
 The same tour on a phone:
 
@@ -166,6 +169,7 @@ In the languages PullSo parses (see [How it works](#how-it-works)):
 - A pull request too big to draw chapter by chapter is split into a few parts by what its chapters use of each other, and the overview shows how the parts connect. Claude names the parts.
 - A table shows which tests of the pull request reach each chapter.
 - The overview lists the API changes of the whole pull request: exported definitions removed, moved or declared differently. A removed one that changed code still uses comes first.
+- Each API change says what it does to code that uses it, worked out from the declarations before and after: **breaking** (removed, a new required parameter or member, a changed parameter), **only adds** (a new optional parameter or member), **compatible** (same signature, or accepts more than before) or **cannot judge** (a changed return type, a move to another file). The chapter outline shows the same mark next to each changed definition.
 - Claude can add one diagram or table to a chapter when it explains better than text, for example a sequence of calls. Each step cites the code. In a sequence, PullSo checks the steps against the calls it finds in the code: it marks each step as new, changed, removed or already there, links each function or class to its definition, and marks a step it cannot find in the code.
 
 <picture>
@@ -182,7 +186,7 @@ In the languages PullSo parses (see [How it works](#how-it-works)):
 5. **Check.** PullSo checks every citation, quote and piece of code against the diff. It sends rejected text back to Claude with the problems to fix.
 6. **Show.** A small server on your computer shows the tour. The page updates while Claude writes, and it also works without JavaScript.
 
-PullSo only reads from GitHub: it never posts anything. It keeps your tours, marks and notes on your computer.
+PullSo only reads from GitHub: it never posts anything. It keeps your tours, marks and notes on your computer, and the page and change you last looked at in each tour.
 
 ## Contribute
 

@@ -202,6 +202,40 @@ describe('finding your way', () => {
     expect(await validate(page)).toEqual([]);
   });
 
+  it('marks the explanations that are new since the previous tour of the PR', async () => {
+    const built = buildTour({
+      pr: fakePr({ number: 15, headSha: '3'.repeat(40) }),
+      diff: diffOf({ 'src/a.ts': codeLines('a', 20) }, { 'src/a.ts': `${codeLines('a', 20)}export const added = 1;\n` }),
+      source: 'api',
+    });
+    const chapter = built.tour.chapters[0]!;
+    const hunk = chapter.hunkIds[0]!;
+    built.tour.previous = { id: 'acme/shop/15/222222222222', headSha: '2'.repeat(40) };
+    built.tour.narrations[chapter.id] = {
+      title: 'Export a new constant',
+      summary: 'Callers can read `added`.',
+      points: [
+        { text: 'The module exports `added`.', cites: [hunk] },
+        { text: 'Nothing reads it yet.', cites: [hunk] },
+      ],
+      reviewFocus: [],
+      attention: 'normal',
+      narratedAt: new Date().toISOString(),
+      news: { points: [1], reviewFocus: [], tests: [] },
+    };
+    store.save(built);
+    const overview = await get('/acme/shop/pull/15');
+    expect(overview).toMatch(/Since the previous tour, at commit <code>2222222<\/code>, Claude wrote new explanations for 1 chapter\./);
+    expect(overview).toContain('Updated since 2222222');
+    const page = await get(`/acme/shop/pull/15/${chapter.id}`);
+    expect(page).toContain('<span class="news">Updated since 2222222</span>');
+    // Only the reworded point carries the mark.
+    expect(page.match(/class="news-badge"/g)).toHaveLength(1);
+    expect(page).toMatch(/<span class="news-badge" title="New or reworded since commit 2222222">Updated<\/span> Nothing reads it yet\./);
+    expect(await validate(page)).toEqual([]);
+    expect(await validate(overview)).toEqual([]);
+  });
+
   it('links the parts of a file split across chapters', async () => {
     const split = buildTour({ pr: fakePr({ number: 13 }), diff: diffOf({}, { 'src/big/module.ts': codeLines('big', 1000) }), source: 'api' });
     store.save(split);
