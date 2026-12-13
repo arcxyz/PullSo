@@ -9,7 +9,7 @@ You need Node.js 26 (see `.node-version`) and npm.
 ```sh
 npm install         # dev tools, then plugin/'s runtime packages
 npm test            # core, MCP, server and page tests, no browser
-npm run test:e2e    # browser tests with Playwright's Chromium
+npm run test:e2e    # browser tests with Playwright's Chromium, and checks of every page (axe-core, widths, focus)
 npm run typecheck   # the Node code, the browser tests and plugin/static/app.js
 npm run demo        # sample tours on http://127.0.0.1:4410
 ```
