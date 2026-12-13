@@ -589,6 +589,49 @@ export class TourService extends EventEmitter<{ updated: [Tour] }> {
     return read;
   }
 
+  /**
+   * What the reader has open in a tour, as text for Claude: the PR, the page and, on a chapter,
+   * the change at the top of their window with its lines, what the tour says about it and
+   * their note on it. Without `pr`, the tour page they looked at last.
+   */
+  currentView(pr?: string, now = new Date()): string {
+    const key = pr ? prKey(parsePrRef(pr)) : undefined;
+    const view = this.store.view(key);
+    if (!view) return key ? `The reader has not opened the tour of ${key} yet.` : 'The reader has not opened a PullSo tour page yet.';
+    const tour = this.store.get(view.tourId);
+    if (!tour) return `The page the reader looked at last belongs to a tour of ${view.prKey} that is no longer stored.`;
+    const minutes = Math.max(0, Math.round((now.getTime() - Date.parse(view.seenAt)) / 60_000));
+    const ago = minutes < 1 ? 'less than a minute ago' : minutes < 120 ? `${minutes} minute${minutes === 1 ? '' : 's'} ago` : `${Math.round(minutes / 60)} hours ago`;
+    const latest = this.store.latest(view.prKey);
+    const lines = [
+      `The reader is on the PullSo tour of ${tour.pr.url} ("${tour.pr.title}"), tour ${tour.id}. Last seen ${ago}.`,
+      ...(minutes >= 30 ? ['That was a while ago: the page may be closed. If the question does not fit it, ask which change they mean.'] : []),
+      ...(latest && latest.id !== tour.id ? [`That page shows an older tour: the PR has new commits since, in tour ${latest.id}.`] : []),
+    ];
+    const pages: Record<string, string> = {
+      overview: 'Page: the overview (why the PR exists, what behaves differently, what could break, how the chapters connect).',
+      files: 'Page: the list of changed files.',
+      summary: 'Page: the closing summary (what to check, and their notes).',
+    };
+    const chapter = tour.chapters.find((c) => c.id === view.page);
+    if (!chapter) return [...lines, pages[view.page] ?? `Page: ${view.page}.`].join('\n');
+    const narration = tour.narrations[chapter.id];
+    lines.push(`Page: chapter ${chapter.id}${narration ? ` "${narration.title}"` : ''}, ${chapter.lines} lines in ${chapter.hunkIds.length} changes. read_chapter reads all of it.`);
+    const hunk = view.hunkId ? tour.hunks.find((h) => h.id === view.hunkId) : undefined;
+    if (!hunk) {
+      lines.push('PullSo does not know which change of the chapter is at the top of their window: the page sends it only with JavaScript on, once they scroll.');
+      return lines.join('\n');
+    }
+    const end = hunk.newStart + Math.max(hunk.newLines, 1) - 1;
+    lines.push(`At the top of their window: ${hunk.id}, ${hunk.path}, lines ${hunk.newStart}-${end} on the PR's head.`);
+    const said = narration ? [...narration.points, ...narration.reviewFocus].filter((p) => p.cites.includes(hunk.id)) : [];
+    if (said.length) lines.push('', 'What the tour says about it:', ...said.map((p) => `- ${p.text}`));
+    const note = this.store.notes(tour).byHunk.get(hunk.id);
+    if (note) lines.push('', `Their note on it: ${note.text}`);
+    lines.push('', renderHunks(tour, [hunk.id], this.store.lines(tour.id, [hunk.id])));
+    return lines.join('\n');
+  }
+
   /** The reader's notes on the latest tour of a PR, as text for Claude. */
   notes(pr: string): string {
     const ref = parsePrRef(pr);

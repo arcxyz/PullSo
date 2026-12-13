@@ -211,6 +211,23 @@ describe('a tour in the browser', () => {
     expect(await page.$eval('#keys', (details) => (details as HTMLDetailsElement).open)).toBe(false);
   });
 
+  it('tells the server which change is at the top of the window, for Claude', async () => {
+    const chapter = tour.chapters[0]!;
+    const page = await open(`${pr}/${chapter.id}`);
+    const sent = () => page.waitForRequest((request) => request.url().endsWith(`${pr}/view`) && request.method() === 'POST');
+    const hunks = await page.$$eval('.hunk', (list) => list.map((hunk) => hunk.id.replace('hunk-', '')));
+    expect(hunks.length).toBeGreaterThan(1);
+    await page.evaluate(() => (document.body.style.paddingBottom = '100vh'));
+    const first = sent();
+    await page.keyboard.press('n');
+    await first;
+    await expect.poll(() => store.view('acme/shop/7')).toMatchObject({ tourId: tour.id, page: chapter.id, hunkId: hunks[0] });
+    const second = sent();
+    await page.keyboard.press('n');
+    await second;
+    await expect.poll(() => store.view('acme/shop/7')?.hunkId).toBe(hunks[1]);
+  });
+
   it('saves a note on a change in place, and shows it on the summary', async () => {
     const c1 = tour.chapters[0]!;
     const hunk = c1.hunkIds[0]!;
