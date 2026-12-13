@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events';
+import { capabilityFilesOf, capabilityKind, capabilityReports, MAX_CAPABILITY_BYTES, readsYaml } from './capabilities.ts';
 import { carryNarration, draftNarration, narrationNews, renderDraft, type NarrationDraft } from './carry.ts';
 import { dependencyReports, lockfilesOf, MAX_LOCKFILE_BYTES } from './dependencies.ts';
 import { gitShow, gitShowBytes, gitShowMany } from './git.ts';
@@ -17,7 +18,7 @@ import { parsePrRef, prKey, tourId } from './pr-ref.ts';
 import { renderChapter, renderHunks, renderIndex, type ChapterPage } from './render.ts';
 import { defaultCacheDir, TourStore } from './store.ts';
 import { MAX_TEST_SOURCE_BYTES, MAX_TEST_SOURCES, testsKnown } from './tests.ts';
-import { grammarsFor, syntaxEngine, syntaxLanguageOf, SYNTAX_MAX_CHARS, type SourcePair } from './syntax/index.ts';
+import { grammarsFor, syntaxEngine, syntaxLanguageOf, SYNTAX_MAX_CHARS, type SourcePair, type SyntaxEngine } from './syntax/index.ts';
 import { buildTour, chaptersToNarrate, fetchPrDiff, narrationBatches, refreshStats, type FetchedDiff, type SyntaxSources } from './tour.ts';
 import { NOISE_CATEGORIES, TOUR_FORMAT, type ChapterNarration, type Grouping, type PrRef, type Tour } from './types.ts';
 import { checkUiTranslation, needsTranslation, UI_STRINGS, type UiKey } from './ui-strings.ts';
@@ -279,6 +280,8 @@ export class TourService extends EventEmitter<{ updated: [Tour] }> {
     const prepared = buildTour(fetched, sources, syntax);
     const dependencies = await this.dependencies(client, ref, fetched, prepared.tour, prepared.lines);
     if (dependencies.length) prepared.tour.dependencies = dependencies;
+    const capabilities = await this.capabilities(client, ref, fetched, prepared.tour, prepared.lines, syntax?.texts);
+    if (capabilities.length) prepared.tour.capabilities = capabilities;
     prepared.tour.narrator = this.narrator;
     if (this.narratorVersion) prepared.tour.narratorVersion = this.narratorVersion;
     if (language) prepared.tour.language = language;
@@ -463,6 +466,54 @@ export class TourService extends EventEmitter<{ updated: [Tour] }> {
       reports = dependencyReports(tour, lines, heads, bases);
     }
     this.log(`compared ${reports.filter((r) => !r.error).length} of ${files.length} lockfiles`);
+    return reports;
+  }
+
+  /**
+   * What the changed CI workflows and agent configuration files can do now, compared with
+   * before. Uses the texts the syntax analysis already read, and reads the rest as lockfiles are.
+   */
+  private async capabilities(client: GitHubClient, ref: PrRef, fetched: FetchedDiff, tour: Tour, lines: Map<string, string[]>, known?: ReadonlyMap<string, SourcePair>) {
+    const files = capabilityFilesOf(tour);
+    if (!files.length) return [];
+    const read = async (path: string, sha: string) => {
+      try {
+        const text = fetched.source === 'git' ? await gitShow(this.cacheDir, ref.owner, ref.repo, sha, path) : await client.getFileText(ref, path, sha);
+        return text !== undefined && text.length <= MAX_CAPABILITY_BYTES ? text : undefined;
+      } catch (error) {
+        this.log(`could not read ${path}: ${(error as Error).message}`);
+        return undefined;
+      }
+    };
+    const heads = new Map<string, string>();
+    const bases = new Map<string, string>();
+    for (const file of files) {
+      const pair = known?.get(file.path);
+      if (pair?.head !== undefined) heads.set(file.path, pair.head);
+      if (pair?.base !== undefined) bases.set(file.oldPath ?? file.path, pair.base);
+      if (file.status === 'added' || file.status === 'removed' || pair?.head !== undefined) continue;
+      const text = await read(file.path, fetched.pr.headSha);
+      if (text !== undefined) heads.set(file.path, text);
+    }
+    let engine: SyntaxEngine | undefined;
+    if (files.some((f) => readsYaml(capabilityKind(f.path)!))) {
+      try {
+        engine = await syntaxEngine(['yaml']);
+      } catch (error) {
+        this.log(`could not load the YAML parser: ${(error as Error).message}`);
+      }
+    }
+    let reports = capabilityReports(tour, lines, heads, bases, engine);
+    const unread = reports.filter((r) => r.error === 'the file could not be read').map((r) => tour.files.find((f) => f.id === r.fileId)!);
+    if (unread.length) {
+      const sha = await this.baseSha(tour);
+      for (const file of unread) {
+        const text = await read(file.oldPath ?? file.path, sha);
+        if (text !== undefined) bases.set(file.oldPath ?? file.path, text);
+      }
+      reports = capabilityReports(tour, lines, heads, bases, engine);
+    }
+    this.log(`compared what ${reports.filter((r) => !r.error).length} CI and agent files can do`);
     return reports;
   }
 

@@ -1,4 +1,5 @@
 import { apiVerdict, describeVerdict } from './api-levels.ts';
+import { describeCapabilities } from './capabilities.ts';
 import { describeDependencies } from './dependencies.ts';
 import { FLAG_LABEL } from './facts.ts';
 import { languageLabel } from './language.ts';
@@ -154,6 +155,10 @@ export function renderIndex(tour: Tour, page = 1, maxChars = 30_000, parts?: Cha
   if (tour.dependencies?.length) {
     out.push('Packages, read from the changed lockfiles (the reader sees this list in place of the lockfile diff):');
     for (const report of tour.dependencies) out.push(...describeDependencies(report));
+  }
+  if (tour.capabilities?.length) {
+    out.push("What the changed CI workflows and agent settings can do, found by code (the reader sees each list above its file; explain every change marked LOOK, or say why it is safe):");
+    for (const report of tour.capabilities) out.push(...describeCapabilities(report));
   }
   out.push('');
 

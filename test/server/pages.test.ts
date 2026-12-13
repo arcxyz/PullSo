@@ -8,6 +8,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { buildTour, TourStore, UI_STRINGS } from '../../plugin/src/core/index.ts';
 import { createApp } from '../../plugin/src/server/index.ts';
 import { demoTour, narrateFirstChapter } from '../fixtures/demo-tour.ts';
+import { ciHeadFile, ciTour } from '../fixtures/ci-tour.ts';
 import { docsFileBytes, docsHeadFile, docsTour } from '../fixtures/docs-tour.ts';
 import { codeLines, diffOf, fakePr } from '../helpers.ts';
 
@@ -24,6 +25,10 @@ const get = async (path: string) => (await app.request(path)).text();
 const docs = docsTour();
 store.save(docs);
 const docsApp = createApp({ store, headFile: docsHeadFile, fileBytes: docsFileBytes });
+// A third that changes what CI and agents may do.
+const ci = await ciTour();
+store.save(ci);
+const ciApp = createApp({ store, headFile: ciHeadFile });
 
 afterAll(() => {
   store.close();
@@ -292,6 +297,31 @@ describe('accessible names', () => {
     const page = await get('/acme/shop/pull/99');
     expect(page).toContain('<code>/pullso:tour https://github.com/acme/shop/pull/99</code>');
     expect(page).toContain('<a href="/">All tours</a>');
+  });
+});
+
+describe('what CI and agents can do', () => {
+  const ciPr = `/acme/shop/pull/${ci.tour.pr.number}`;
+  const chapter = ci.tour.chapters[0]!;
+
+  it('puts a card above each workflow and agent file, with the changes to look at first', async () => {
+    const page = await (await ciApp.request(`${ciPr}/${chapter.id}`)).text();
+    expect(await validate(page)).toEqual([]);
+    expect(page).toContain('<strong>What this workflow can do</strong> <span class="muted">preview.yml</span>');
+    expect(page).toContain('<strong>What Claude Code may do in this repository</strong>');
+    expect(page).toMatch(/9 changes to look at carefully/);
+    expect(page).toMatch(
+      /<span class="caps-aspect">Runs on<\/span>\s*<code class="deps-name">pull_request_target<\/code>\s*<span class="deps-versions">opened, synchronize<\/span>\s*<span class="deps-kind">new<\/span>\s*<span class="tag tag-warn">Runs with the repository&#39;s secrets/,
+    );
+    expect(page).toMatch(/<span class="caps-aspect">Denied<\/span>\s*<code class="deps-name">Bash\(git push:\*\)<\/code>\s*<span class="deps-kind">removed<\/span>/);
+    // `*` reads as a word.
+    expect(page).toMatch(/<span class="caps-aspect">MCP server<\/span>\s*<span class="deps-name">every server in \.mcp\.json<\/span>/);
+  });
+
+  it('lists each file on the overview with how many changes to look at', async () => {
+    const page = await (await ciApp.request(ciPr)).text();
+    expect(await validate(page)).toEqual([]);
+    expect(page).toMatch(/<h2>CI and agents<\/h2>[\s\S]*?<code>\.github\/workflows\/preview\.yml<\/code><\/a>\s*<span>9 new · 1 removed · 3 changed<\/span>\s*<span class="deps-risky">9 changes to look at carefully<\/span>/);
   });
 });
 

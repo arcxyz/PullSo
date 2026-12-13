@@ -4,6 +4,7 @@ import type { ChapterShape } from '../core/parts.ts';
 import { mapWorthDrawing, testCoverage } from '../core/visuals.ts';
 import { empty, html, langAttr, rich } from './html.ts';
 import type { TourLinks } from './layout.ts';
+import { capabilitySummary } from './capabilities.ts';
 import { dependencySummary } from './packages.ts';
 import { attentionOf, mainChapters, type ReviewState } from './sidebar.ts';
 import { overviewApi, symbolsOf } from './symbols.ts';
@@ -219,6 +220,24 @@ export function overview(texts: Texts, links: TourLinks, tour: Tour, review: Rev
               ${chapter ? html`<a href="${links.chapter(chapter)}#file-${report.fileId}"><code>${report.path}</code></a>` : html`<code>${report.path}</code>`}
               <span>${report.error ? t('deps.error', { message: report.error }) : dependencySummary(texts, report)}</span>
               ${risky ? html`<span class="deps-risky">${t('deps.risky', { count: risky })}</span>` : empty}
+            </li>`;
+          })}
+        </ul>
+      </section>`
+    : empty}
+
+  ${tour.capabilities?.length
+    ? html`<section class="packages capabilities">
+        <h2>${t('overview.capabilities')}</h2>
+        <ul>
+          ${tour.capabilities.map((report) => {
+            const hunk = firstHunk(report.fileId);
+            const chapter = hunk ? links.chapterOf(hunk) : undefined;
+            const risky = report.changes.filter((c) => c.risk).length;
+            return html`<li>
+              ${chapter ? html`<a href="${links.chapter(chapter)}#file-${report.fileId}"><code>${report.path}</code></a>` : html`<code>${report.path}</code>`}
+              <span>${report.error ? t('cap.error', { message: report.error }) : capabilitySummary(texts, report)}</span>
+              ${risky ? html`<span class="deps-risky">${t('cap.risky', { count: risky })}</span>` : empty}
             </li>`;
           })}
         </ul>

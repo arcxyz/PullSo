@@ -478,6 +478,8 @@ export interface Tour {
   untested?: string[];
   /** Packages each changed lockfile adds, removes or moves to another version. */
   dependencies?: DependencyReport[];
+  /** What each changed CI workflow or agent configuration file can do now that it could not before, and the reverse. */
+  capabilities?: CapabilityReport[];
   /** Definitions the PR adds, removes or changes, in the files PullSo parsed. */
   symbols?: TourSymbol[];
   /** Hunks that use a symbol other hunks change. */
@@ -515,6 +517,72 @@ export interface DependencyReport {
   manager: string;
   changes: DependencyChange[];
   /** Why the lockfile could not be compared, when it could not. */
+  error?: string;
+}
+
+/** Which kind of file a capability report reads. */
+export type CapabilityKind = 'workflow' | 'action' | 'agent-settings' | 'mcp' | 'plugin' | 'hooks' | 'agent-tools';
+
+/** One thing a CI workflow or an agent configuration lets run, use or reach. */
+export type CapabilityAspect =
+  | 'trigger'
+  | 'permission'
+  | 'secret'
+  | 'action'
+  | 'ignored-failure'
+  | 'download-run'
+  | 'untrusted-input'
+  | 'pr-checkout'
+  | 'allow'
+  | 'ask'
+  | 'deny'
+  | 'mode'
+  | 'directory'
+  | 'hook'
+  | 'env'
+  | 'mcp-server'
+  | 'tool'
+  | 'command';
+
+/** Why PullSo asks the reviewer to look at a capability change. */
+export type CapabilityRisk =
+  | 'privileged-trigger'
+  | 'write'
+  | 'all-secrets'
+  | 'unpinned'
+  | 'ignores-failure'
+  | 'download-run'
+  | 'untrusted-input'
+  | 'pr-code'
+  | 'broad-rule'
+  | 'deny-removed'
+  | 'bypass'
+  | 'runs-command'
+  | 'new-server'
+  | 'all-tools';
+
+/** A capability the PR adds, removes or changes in one file. */
+export interface CapabilityChange {
+  aspect: CapabilityAspect;
+  change: 'added' | 'removed' | 'changed';
+  /** What it names: an event, a permission scope, a secret, an action, a rule, a server. */
+  name: string;
+  /** Its value before and after, when it has one other than its name (a level, a version, a command). */
+  from?: string;
+  to?: string;
+  /** The job, step or event it belongs to. */
+  where?: string;
+  /** Set when the change needs a careful look, found by code. */
+  risk?: CapabilityRisk;
+}
+
+/** What one CI workflow or agent configuration file can do after the PR, compared with before. */
+export interface CapabilityReport {
+  fileId: string;
+  path: string;
+  kind: CapabilityKind;
+  changes: CapabilityChange[];
+  /** Why the file could not be compared, when it could not. */
   error?: string;
 }
 

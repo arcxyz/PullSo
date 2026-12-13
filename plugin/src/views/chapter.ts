@@ -9,6 +9,7 @@ import { noteSlot, renderPatch, revealInvisible, type NoteAnchor } from './diff.
 import { empty, html, inPlace, langAttr, raw, rich, type Html } from './html.ts';
 import type { TourLinks } from './layout.ts';
 import { newBadge, newsOf, points, previousCommit } from './overview.ts';
+import { capabilityCard } from './capabilities.ts';
 import { dependencyCard } from './packages.ts';
 import { isMarkdownPath } from './prose.ts';
 import { attentionOf, type ReviewState } from './sidebar.ts';
@@ -427,6 +428,7 @@ function fileBlock(
   const path = data.url.split('?')[0]!;
   const toggleHref = `${path}${toggled.size ? `?open=${[...toggled].join(',')}` : ''}#file-${file.id}`;
   const report = data.tour.dependencies?.find((r) => r.fileId === file.id);
+  const capabilities = data.tour.capabilities?.find((r) => r.fileId === file.id);
   // Once the tour parsed some files, say which code it only read line by line.
   const linesOnly = !folded && !file.syntax && !file.binary && (file.category === 'code' || file.category === 'test') && data.tour.files.some((f) => f.syntax);
 
@@ -450,6 +452,7 @@ function fileBlock(
           </form>`}
     </div>
     ${report ? dependencyCard(texts, report) : empty}
+    ${capabilities ? capabilityCard(texts, capabilities) : empty}
     ${parts.before && open ? html`<p class="file-parts">${partLink(parts.before, 'file.continuedFrom')}</p>` : empty}
     ${open && data.canShowImages && isImagePath(file.path) ? imageCompare(texts, links, file) : empty}
     ${open ? group.hunks.map((hunk) => hunkBlock(texts, links, data, file, hunk, tests, notes)) : empty}

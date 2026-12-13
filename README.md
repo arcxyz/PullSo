@@ -157,6 +157,12 @@ In the languages PullSo parses (see [How it works](#how-it-works)):
 - A changed image shows before and after.
 - A changed lockfile gets a list of the packages it adds, removes, upgrades and downgrades. New major versions, install scripts and packages from outside the registry come first.
 
+### CI and agents
+
+- A changed GitHub Actions workflow or action gets a list of what it can do now that it could not before, and the reverse: the events it runs on, its token permissions, the secrets and third-party actions it uses. PullSo marks what needs a careful look, such as `pull_request_target`, write permissions, an action not pinned to a commit, a script downloaded and run, or text from the PR in a shell command.
+- Claude Code settings, MCP server lists, plugin hooks and the tools of skills and subagents get the same list: rules that allow or deny, hooks that run commands by themselves, new servers, and a subagent that gets every tool.
+- PullSo finds all of this by reading the files, not Claude, and the overview lists every such file with how many changes need a look.
+
 ### Diagrams
 
 - The overview shows how the chapters connect: which to read first because most of the others use what they define, and which chapter calls into which. PullSo works it out from the code, not Claude, and draws it when it is small enough to help. Links that only share types are listed, not drawn.
