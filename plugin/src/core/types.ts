@@ -320,6 +320,29 @@ export interface ChapterNarration {
   /** At most one diagram or table, when it replaces points the reader would have to put together. */
   visual?: Visual;
   narratedAt: string;
+  /**
+   * Set when the narration was written for an earlier tour of the same PR, whose chapter had
+   * exactly the same hunks, and kept after new commits: that tour's id.
+   */
+  carriedFrom?: string;
+  /** What this narration says that the previous tour of the same PR did not, when the tour has one. */
+  news?: NarrationNews;
+}
+
+/**
+ * What a chapter's narration says that the previous tour of the same PR did not: the page marks
+ * it as new since that tour's commit. Wording that stayed the same is not marked.
+ */
+export interface NarrationNews {
+  /** No chapter of the previous tour had any of this chapter's files. */
+  chapter?: true;
+  summary?: true;
+  /** Indexes of the points and review focus items that are new or reworded. */
+  points: number[];
+  reviewFocus: number[];
+  /** Ids of the tests whose entry is new or reworded. */
+  tests: string[];
+  visual?: true;
 }
 
 /** Calls or messages that cross files, in order, drawn as a sequence diagram with a list beside it. */
@@ -442,6 +465,13 @@ export interface Tour {
   grouping?: 'folders';
   /** Who wrote the narration, e.g. "claude-code" or "anthropic-api". */
   narrator?: string;
+  /** Version of the PullSo whose narration rules the narration follows. Narration carries over to a newer tour only with the same version. */
+  narratorVersion?: string;
+  /**
+   * The earlier tour of the same PR whose narration this one starts from: chapters with the same
+   * changes keep it, and the narrator corrects it for the others.
+   */
+  previous?: { id: string; headSha: string };
   /** Test cases the PR adds, changes or removes, in file order. */
   tests?: TestCase[];
   /** Ids of changed code files that no test in the PR mentions, imports or sits next to. */

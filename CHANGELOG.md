@@ -1,8 +1,6 @@
 # Changelog
 
-What changes for users in each version of PullSo. Claude Code gives you a new version only when this number changes: see [Update](README.md#update).
-
-## Unreleased
+What changes for users in each version of PullSo. Claude Code gives you a new version only when this number changes: see [Update](README.md#update). The changes that are not released yet wait in [changelog.d](changelog.d/).
 
 ## 0.2.0 (2026-11-27)
 

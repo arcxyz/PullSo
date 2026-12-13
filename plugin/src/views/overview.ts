@@ -1,5 +1,5 @@
 // The tour's first page: what the PR is about, the attention budget, tests and checks.
-import type { Point, Tour } from '../core/types.ts';
+import type { ChapterNarration, Point, Tour } from '../core/types.ts';
 import type { ChapterShape } from '../core/parts.ts';
 import { mapWorthDrawing, testCoverage } from '../core/visuals.ts';
 import { empty, html, langAttr, rich } from './html.ts';
@@ -11,11 +11,35 @@ import { chapterHeading, type Texts } from './texts.ts';
 import { coverageTable, structureFigure } from './visual.ts';
 
 /** Narrated points, each followed by links to the hunks it cites and, folded, how it works. */
-export function points(texts: Texts, links: TourLinks, list: Point[], lang: string | undefined) {
+/** Marks what is new since the previous tour's commit: which items of a list, and that commit. */
+export interface Fresh {
+  items: readonly number[];
+  commit: string;
+}
+
+/** The short commit of the tour this one corrected, when it has one. */
+export function previousCommit(tour: Tour): string | undefined {
+  return tour.previous?.headSha.slice(0, 7);
+}
+
+/** Whether a chapter's narration is all new since the previous tour, has new parts, or neither. */
+export function newsOf(narration: ChapterNarration | undefined): 'chapter' | 'updated' | undefined {
+  const news = narration?.news;
+  if (!news) return undefined;
+  if (news.chapter) return 'chapter';
+  return news.summary || news.visual || news.points.length || news.reviewFocus.length || news.tests.length ? 'updated' : undefined;
+}
+
+/** The "New" mark on a sentence or entry written since the previous tour. */
+export function newBadge(texts: Texts, commit: string) {
+  return html`<span class="news-badge" title="${texts.t('news.since', { commit })}">${texts.t('news.badge')}</span>`;
+}
+
+export function points(texts: Texts, links: TourLinks, list: Point[], lang: string | undefined, fresh?: Fresh) {
   return html`<ul class="points"${langAttr(lang)}>
     ${list.map(
-      (point) => html`<li>
-        <span class="text">${rich(point.text)}</span>
+      (point, i) => html`<li>
+        <span class="text">${fresh?.items.includes(i) ? html`${newBadge(texts, fresh.commit)} ` : empty}${rich(point.text)}</span>
         ${point.quote ? html`<code class="quote">${point.quote}</code>` : empty}
         <span class="cites">${point.cites.map((cite) => html`<a class="chip" href="${links.hunk(cite)}" title="${texts.t('chapter.jumpToHunk', { id: cite })}">${cite}</a>`)}</span>
         ${point.detail ? html`<details class="detail"><summary>${texts.t('point.detail')}</summary><p>${rich(point.detail)}</p></details>` : empty}
@@ -49,6 +73,12 @@ export function overview(texts: Texts, links: TourLinks, tour: Tour, review: Rev
   const changed = tour.files.filter((f) => review.marks.changed.has(f.path) && f.hunkIds.some((id) => !review.marks.hunks.has(id)));
   const codeFiles = tour.files.filter((f) => !f.binary && (f.category === 'code' || f.category === 'test' || f.syntax));
   const parsed = codeFiles.filter((f) => f.syntax).length;
+  // Chapters whose explanation says something new since the previous tour of the PR.
+  const commit = previousCommit(tour);
+  const updated = main.flatMap((chapter) => {
+    const kind = newsOf(tour.narrations[chapter.id]);
+    return kind ? [{ chapter, kind }] : [];
+  });
 
   return html`<article class="overview">
   <header>
@@ -61,6 +91,21 @@ export function overview(texts: Texts, links: TourLinks, tour: Tour, review: Rev
     </div>
     <h1>${tour.pr.title}</h1>
   </header>
+
+  ${commit && updated.length
+    ? html`<section class="changed-since news-since">
+        <p>${rich(t('overview.news', { count: updated.length, commit }))}</p>
+        <ul>
+          ${updated.map(
+            ({ chapter, kind }) => html`<li>
+              <a class="chip" href="${links.chapter(chapter.id)}">${chapter.id}</a>
+              <span${langAttr(tour.language)}>${chapterHeading(tour, chapter, texts).main}</span>
+              <span class="muted">${t(kind === 'chapter' ? 'news.chapter' : 'news.updated', { commit })}</span>
+            </li>`,
+          )}
+        </ul>
+      </section>`
+    : empty}
 
   ${changed.length
     ? html`<section class="changed-since">

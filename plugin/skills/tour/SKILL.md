@@ -22,9 +22,10 @@ You are building a guided review tour of the pull request named in `$ARGUMENTS` 
    - If it fails for another reason, show the error in one or two lines and stop.
    - If the `prepare_tour` tool does not exist, PullSo's MCP server did not start. Tell the user that `/mcp` shows why, most often a Node.js older than 26, and stop.
 2. Right away, give the user the `Open:` URL from the result. If you have the Claude app's Browser pane (a `preview_start` tool, such as `mcp__Claude_Browser__preview_start`), also open the URL there: call `preview_start` with `url` set to it, unless a tab of the pane already shows that tour, and say the tour is in the Browser pane, which Cmd+Shift+B (Ctrl+Shift+B on Windows) shows when it is hidden. If that call fails, the link is enough: do not create or edit `.claude/launch.json` for it. Say that the chapters are already visible and that their titles and explanations will fill in live while the narration is written. If the result says the tour is already complete, give the URL, add the line a `Setting:` line asks for, and stop. If it says only the interface translation is missing, launch the `mode=interface` narrator from its `Interface:` line, wait for it, then give the URL and stop.
-3. Get the tour narrated. The result lists `Narration batches`, each a list of chapter ids.
-   - One batch: launch one `pullso:narrator` subagent with the prompt `tourId=<id> mode=full`.
-   - Several batches: first launch one narrator with `tourId=<id> mode=arrange` and wait for it. Then call `tour_status` to get the batches again (arranging can change them) and launch one narrator per batch in parallel, each with `tourId=<id> mode=chapters chapters=<comma-separated ids>`. When they are all done, launch one narrator with `tourId=<id> mode=finish`.
+3. Get the tour narrated. The result lists `Narration batches`, each a list of chapter ids still to narrate.
+   - If the result has a `Kept:` line, some chapters kept their narration from the previous push. Launch one narrator per batch in parallel, each with `tourId=<id> mode=chapters chapters=<comma-separated ids>`, and when they are all done, one with `tourId=<id> mode=finish`. With no batches, launch only the `mode=finish` one. Do not arrange.
+   - Otherwise, with one batch: launch one `pullso:narrator` subagent with the prompt `tourId=<id> mode=full`.
+   - Otherwise, with several batches: first launch one narrator with `tourId=<id> mode=arrange` and wait for it. Then call `tour_status` to get the batches again (arranging can change them) and launch one narrator per batch in parallel, each with `tourId=<id> mode=chapters chapters=<comma-separated ids>`. When they are all done, launch one narrator with `tourId=<id> mode=finish`.
    - Add the tour language from the `Language:` line of the result to every narrator prompt, for example `language=es`. If it says the language is not set, use the language you reply to the user in.
    - If the result has an `Interface:` line, also launch the narrator it names (`mode=interface`) at the same time, so the web app's own texts appear in the tour language too.
 4. Call `tour_status`. If chapters are still missing, launch a narrator with `mode=chapters` for them; if only the overview is missing, launch one with `mode=finish`. Do this at most twice.
@@ -33,7 +34,7 @@ You are building a guided review tour of the pull request named in `$ARGUMENTS` 
 ## Notes
 
 - The tour runs on the user's Claude plan (their usage limits), not on an API key.
-- The web app keeps working while this Claude Code session is open; running `/pullso:tour` again on the same PR reuses the stored tour unless the PR has new commits.
+- The web app keeps working while this Claude Code session is open; running `/pullso:tour` again on the same PR reuses the stored tour unless the PR has new commits. After new commits, chapters whose changes are the same keep their narration; Claude corrects the others from what it wrote before, and the page marks what is new since then.
 - A PR's tour keeps its language. Running it again with another language (`/pullso:tour <url> en`) keeps the chapters and has the narration written again in that language.
 - The user sets the language of every tour in `/plugin`: PullSo in the Installed tab, then Configure.
 - By default, files that define and use each other share a chapter, and the rest go by folder. A PR's tour keeps how its chapters are cut: `/pullso:tour <url> by folder` builds them by folder instead, and the narration is written again.

@@ -173,6 +173,14 @@ export class TourStore {
     return row?.updated_at;
   }
 
+  /** Tours of "owner/repo/number", newest first. */
+  history(prKey: string, limit = 10): Tour[] {
+    const rows = this.db
+      .prepare('SELECT meta FROM tours WHERE pr_key = ? ORDER BY created_at DESC LIMIT ?')
+      .all(prKey, limit) as Array<{ meta: string }>;
+    return rows.map((row) => JSON.parse(row.meta) as Tour);
+  }
+
   /** Newest tour for "owner/repo/number", whatever its head commit. */
   latest(prKey: string): Tour | undefined {
     const row = this.db
