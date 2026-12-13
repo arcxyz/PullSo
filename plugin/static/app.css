@@ -2867,6 +2867,33 @@ a.sequence-head:focus-visible {
   }
 }
 
+/* How an API change affects callers: breaking in red, cannot tell in amber, the rest quiet. */
+.api-level {
+  font-size: 12px;
+  color: var(--text-2);
+
+  &[data-level='breaking'] strong {
+    color: var(--high);
+  }
+  &[data-level='unknown'] strong {
+    color: var(--medium);
+  }
+  &[data-level='additive'] strong,
+  &[data-level='compatible'] strong {
+    color: var(--ok);
+  }
+}
+
+.api-levels {
+  margin: 0;
+  font-size: 13px;
+
+  & [data-level='breaking'] {
+    color: var(--high);
+    font-weight: 600;
+  }
+}
+
 .overview .api-overview {
   & ul {
     list-style: none;

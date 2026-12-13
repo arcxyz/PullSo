@@ -1,0 +1,1 @@
+- Each API change in the overview and the chapter outline now says what it does to code that uses it: breaking, only adds, compatible, or cannot judge, with the reason, such as a new required parameter.
