@@ -12,6 +12,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { TourStore, type Tour } from '../../plugin/src/core/index.ts';
 import { startServer, type RunningServer } from '../../plugin/src/server/index.ts';
 import { demoHeadFile, demoTour, narrateFirstChapter } from '../fixtures/demo-tour.ts';
+import { ciHeadFile, ciTour } from '../fixtures/ci-tour.ts';
 import { docsFileBytes, docsHeadFile, docsTour } from '../fixtures/docs-tour.ts';
 import { mapTour } from '../fixtures/map-tour.ts';
 import { partsTour } from '../fixtures/parts-tour.ts';
@@ -37,7 +38,7 @@ beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), 'pullso-checks-'));
   store = new TourStore(join(dir, 'tours.db'));
   const tours: Tour[] = [];
-  for (const prepared of [demoTour(), docsTour(), mapTour(), partsTour(), await symbolsTour()]) {
+  for (const prepared of [demoTour(), docsTour(), mapTour(), partsTour(), await symbolsTour(), await ciTour()]) {
     store.save(prepared);
     tours.push(prepared.tour);
   }
@@ -51,7 +52,7 @@ beforeAll(async () => {
   server = await startServer({
     store,
     port: 0,
-    headFile: async (t, path) => (await docsHeadFile(t, path)) ?? (await symbolsHeadFile(t, path)) ?? demoHeadFile(t, path),
+    headFile: async (t, path) => (await docsHeadFile(t, path)) ?? (await symbolsHeadFile(t, path)) ?? (await ciHeadFile(t, path)) ?? demoHeadFile(t, path),
     fileBytes: docsFileBytes,
   });
   browser = await chromium.launch({ executablePath: process.env.PULLSO_CHROMIUM || undefined });
